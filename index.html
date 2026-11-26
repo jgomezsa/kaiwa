@@ -84,6 +84,17 @@ label.file input { display: none; }
 #more-new { display: block; margin: 10px auto 0; }
 #settings input[type=text] { flex: 1; min-width: 0; font: inherit; padding: 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
 #sync-box { margin-top: 14px; }
+.act { display: inline-flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.vocab td.act-c { white-space: nowrap; }
+button.mk { font-size: .75rem; padding: 2px 8px; border-radius: 8px; color: var(--muted); }
+button.mk.on { color: #b58900; border-color: #b58900; }
+details.hid { margin-top: 8px; color: var(--muted); } details.hid summary { cursor: pointer; font-size: .85rem; }
+.nrow { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 10px 0; }
+.nrow .nhead { font-size: 1.15rem; } .nrow .nhead .r { color: var(--muted); font-size: .9rem; margin-left: 8px; }
+.nrow .m { margin-top: 2px; } .nrow details { margin-top: 6px; font-size: .9rem; } .nrow details p { margin: 4px 0; }
+#notes-list.cover .m { filter: blur(7px); cursor: pointer; } #notes-list.cover .m.show { filter: none; }
+#notes h3 { margin: 18px 0 4px; }
+#notes label.check { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 
 </style>
 </head>
@@ -92,6 +103,7 @@ label.file input { display: none; }
   <h1>Frases <span class="tag">JA ⇄ ES</span></h1>
   <nav>
     <button id="nav-home" class="link">Inicio</button>
+    <button id="nav-notes" class="link">Notas</button>
     <button id="nav-settings" class="link">Ajustes</button>
   </nav>
 </header>
@@ -162,6 +174,14 @@ label.file input { display: none; }
     </div>
   </section>
 
+  <!-- Notes marked for review -->
+  <section id="notes" class="view hidden">
+    <h2>Notas para repasar</h2>
+    <p class="muted small" id="notes-info"></p>
+    <label class="check"><input id="notes-cover" type="checkbox"> Ocultar los significados (pulsa una fila para verlo)</label>
+    <div id="notes-list"></div>
+  </section>
+
   <!-- Settings -->
   <section id="settings" class="view hidden">
     <h2>Ajustes</h2>
@@ -210,7 +230,7 @@ let sentences = [], byId = {}, state, session = null, PACKS = [];
 
 // ---------- storage ----------
 function defaultState() {
-  return { cards: {}, settings: { newPerDay: 10, think: 3, showText: true }, daily: { day: today(), newDone: 0, extra: 0 } };
+  return { cards: {}, settings: { newPerDay: 10, think: 3, showText: true }, daily: { day: today(), newDone: 0, extra: 0 }, marks: {} };
 }
 // progress saved with the old 6-box system: box b -> interval 2^(b-1) days (1...32), box 7 (learned) -> 64 days
 function migrate(s) {
@@ -222,6 +242,7 @@ function migrate(s) {
     delete c.box;
   }
   s.daily = { extra: 0, ...(s.daily || defaultState().daily) };
+  s.marks = s.marks || {};          // note marks: { 'v:単語' | 'g:文型': { s: 'hide' | 'review' | null, t: ms } }
   return s;
 }
 function load() {
@@ -348,7 +369,7 @@ async function moreNew() {                           // add today's extra quota 
 function exitToHome() {                               // "Guardar y salir" / Inicio: leave and save to Google
   const wasStudying = !!session;
   session = null; renderHome();
-  if (wasStudying) syncSoon();
+  if (wasStudying || marksDirty) { marksDirty = false; syncSoon(); }
 }
 
 // ---------- clips: packs of independent .mp4 files (tools/build_app.py); a clip = [pack, offset, length] ----------
@@ -470,18 +491,83 @@ function answer(g) {
 function ruby(markup) {
   return esc(markup).replace(/\{([^|}]+)\|([^}]+)\}/g, '<ruby>$1<rt>$2</rt></ruby>');
 }
+// Every vocabulary item / grammar point can be marked "Ya lo sé" (hidden: it moves into a collapsed list) or "Repasar"
+// (listed in the Notas view). The mark is global (by word / pattern), kept in state.marks and synced with the progress.
+const markOf = (k) => (state.marks[k] || {}).s || null;
+let marksDirty = false;                                // marks changed since the last sync: upload when leaving the view
+function toggleMark(k, a) { state.marks[k] = { s: markOf(k) === a ? null : a, t: Date.now() }; marksDirty = true; save(); }
+const hasKanji = (x) => /[一-鿿々]/.test(x || '');     // readings only for kanji, never repeat kana
+function markButtons(k) {
+  const m = markOf(k);
+  return `<span class="act"><button class="mk${m === 'review' ? ' on' : ''}" data-k="${esc(k)}" data-a="review">${m === 'review' ? '★ En repaso' : '☆ Repasar'}</button>` +
+    `<button class="mk" data-k="${esc(k)}" data-a="hide">${m === 'hide' ? 'Mostrar' : 'Ya lo sé'}</button></span>`;
+}
+let moreS = null;
 function renderMore(s) {
+  moreS = s;
   const t = s.notes;
   if (!t) { $('more-body').innerHTML = '<p class="muted small">Todavía no hay notas para esta frase.</p>'; return; }
-  const hasKanji = (x) => /[一-鿿々]/.test(x || '');     // readings only for kanji, never repeat kana
-  const vocab = (t.vocab || []).map((v) => `<tr><td lang="ja" class="w">${esc(v.w)}</td><td lang="ja">${hasKanji(v.w) ? esc(v.r) : ''}</td>
-    <td>${esc(v.m)}${v.k ? `<div class="k" lang="ja">${esc(v.k)}</div>` : ''}</td></tr>`).join('');
-  const gram = (t.grammar || []).map((g) => `<li><b lang="ja">${esc(g.p)}</b><br>${esc(g.e)}</li>`).join('');
+  const vrow = (v) => `<tr><td lang="ja" class="w">${esc(v.w)}</td><td lang="ja">${hasKanji(v.w) ? esc(v.r) : ''}</td>
+    <td>${esc(v.m)}${v.k ? `<div class="k" lang="ja">${esc(v.k)}</div>` : ''}${markButtons('v:' + v.w)}</td></tr>`;
+  const grow = (g) => `<li><b lang="ja">${esc(g.p)}</b><br>${esc(g.e)}<br>${markButtons('g:' + g.p)}</li>`;
+  const split = (arr, key) => [arr.filter((x) => markOf(key(x)) !== 'hide'), arr.filter((x) => markOf(key(x)) === 'hide')];
+  const [vShow, vHide] = split(t.vocab || [], (v) => 'v:' + v.w), [gShow, gHide] = split(t.grammar || [], (g) => 'g:' + g.p);
+  const vt = (arr) => (arr.length ? `<table class="vocab">${arr.map(vrow).join('')}</table>` : '');
+  const gt = (arr) => (arr.length ? `<ul class="gram">${arr.map(grow).join('')}</ul>` : '');
+  const hid = (n, what, body) => (n ? `<details class="hid"><summary>${what} oculto (${n})</summary>${body}</details>` : '');
   $('more-body').innerHTML = `
     <p class="furi" lang="ja">${ruby(t.furigana || s.ja)}</p>
-    ${vocab ? `<h3>Vocabulario</h3><table class="vocab">${vocab}</table>` : ''}
-    ${gram ? `<h3>Gramática</h3><ul class="gram">${gram}</ul>` : ''}
+    ${(t.vocab || []).length ? `<h3>Vocabulario</h3>${vt(vShow)}${hid(vHide.length, 'Vocabulario', vt(vHide))}` : ''}
+    ${(t.grammar || []).length ? `<h3>Gramática</h3>${gt(gShow)}${hid(gHide.length, 'Gramática', gt(gHide))}` : ''}
     ${t.note ? `<h3>Nota</h3><p>${esc(t.note)}</p>` : ''}`;
+}
+function onMore(e) {                                   // a mark button in the "Saber más" panel
+  const b = e.target.closest('.mk'); if (!b || !moreS) return;
+  const open = [...$('more-body').querySelectorAll('details.hid')].map((d) => d.open);
+  toggleMark(b.dataset.k, b.dataset.a); renderMore(moreS); updateNavNotes();
+  $('more-body').querySelectorAll('details.hid').forEach((d, i) => { d.open = !!open[i]; });
+}
+
+// ---------- notes marked for review ----------
+let noteIndex = null;                                  // key -> { kind, items (distinct entries), sents (examples) }
+function buildNoteIndex() {
+  noteIndex = new Map();
+  const add = (key, kind, item, s) => {
+    let e = noteIndex.get(key); if (!e) noteIndex.set(key, (e = { kind, items: [], sents: [] }));
+    if (e.sents.length < 3) e.sents.push(s);
+    const sig = kind === 'v' ? item.m : item.e;
+    if (e.items.length < 3 && !e.items.some((x) => (kind === 'v' ? x.m : x.e) === sig)) e.items.push(item);
+  };
+  for (const s of sentences) {
+    for (const v of (s.notes && s.notes.vocab) || []) add('v:' + v.w, 'v', v, s);
+    for (const g of (s.notes && s.notes.grammar) || []) add('g:' + g.p, 'g', g, s);
+  }
+}
+const reviewKeys = () => Object.keys(state.marks).filter((k) => state.marks[k].s === 'review' && noteIndex.has(k))
+  .sort((a, b) => state.marks[b].t - state.marks[a].t);
+function updateNavNotes() { const n = reviewKeys().length; $('nav-notes').textContent = n ? `Notas (${n})` : 'Notas'; }
+function renderNotes() {
+  const keys = reviewKeys();
+  $('notes-info').textContent = keys.length
+    ? `${keys.length} marcadas para repasar. Márcalas con «☆ Repasar» en «Saber más» durante el estudio.`
+    : 'Todavía no has marcado nada. Pulsa «☆ Repasar» junto a una palabra o una estructura en «Saber más» (después de ver la respuesta).';
+  const row = (k) => {
+    const e = noteIndex.get(k), first = e.items[0], v = e.kind === 'v';
+    const meaning = e.items.map((x) => esc(v ? x.m : x.e)).join(' · ');
+    const kan = v && first.k ? `<div class="k small muted" lang="ja">${esc(first.k)}</div>` : '';
+    const ex = e.sents.map((s) => `<p lang="ja">${ruby((s.notes && s.notes.furigana) || s.ja)}</p><p class="muted">${esc(s.es)}</p>`).join('');
+    return `<div class="nrow"><div class="nhead" lang="ja">${esc(v ? first.w : first.p)}${v && hasKanji(first.w) ? `<span class="r">${esc(first.r)}</span>` : ''}</div>
+      <div class="m">${meaning}${kan}</div><details><summary>Ejemplos</summary>${ex}</details>${markButtons(k)}</div>`;
+  };
+  const vk = keys.filter((k) => k[0] === 'v'), gk = keys.filter((k) => k[0] === 'g');
+  $('notes-list').innerHTML = (vk.length ? `<h3>Vocabulario</h3>${vk.map(row).join('')}` : '') + (gk.length ? `<h3>Gramática</h3>${gk.map(row).join('')}` : '');
+  $('notes-list').classList.toggle('cover', $('notes-cover').checked);
+  showView('notes');
+}
+function onNotes(e) {
+  const b = e.target.closest('.mk');
+  if (b) { toggleMark(b.dataset.k, b.dataset.a); updateNavNotes(); return renderNotes(); }
+  const m = e.target.closest('.m'); if (m && $('notes-list').classList.contains('cover')) m.classList.toggle('show');
 }
 const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
@@ -570,8 +656,10 @@ function mergeStates(a, b) {                                     // a = this dev
   const da = a.daily, db = b.daily;
   const daily = da.day > db.day ? da : db.day > da.day ? db
     : { day: da.day, newDone: Math.max(da.newDone, db.newDone), extra: Math.max(da.extra || 0, db.extra || 0) };
+  const marks = { ...(b.marks || {}) };                          // per mark, the most recent decision wins
+  for (const [k, m] of Object.entries(a.marks || {})) if (!marks[k] || m.t >= marks[k].t) marks[k] = m;
   const newer = (a.savedAt || 0) >= (b.savedAt || 0) ? a : b;
-  return { cards, settings: { ...defaultState().settings, ...newer.settings }, daily, savedAt: Date.now() };
+  return { cards, settings: { ...defaultState().settings, ...newer.settings }, daily, marks, savedAt: Date.now() };
 }
 let syncP = null;                                                // the sync in progress, so everybody waits for the same one
 function sync() { return googleReady() ? (syncP ??= doSync().finally(() => { syncP = null; })) : Promise.resolve(); }
@@ -627,7 +715,7 @@ function importProgress(file) {
       const s = JSON.parse(r.result);
       if (!s.cards) throw new Error('no cards');
       if (!confirm(`Esto sustituye el progreso actual por el del archivo (${Object.keys(s.cards).length} tarjetas). ¿Continuar?`)) return;
-      state = migrate({ cards: s.cards, settings: { ...defaultState().settings, ...s.settings }, daily: s.daily || defaultState().daily });
+      state = migrate({ cards: s.cards, settings: { ...defaultState().settings, ...s.settings }, daily: s.daily || defaultState().daily, marks: s.marks });
       save(); $('settings-msg').textContent = 'Progreso importado.';
     } catch (e) { $('settings-msg').textContent = 'El archivo no es una copia válida.'; }
   };
@@ -642,7 +730,11 @@ function bind() {
   $('save-exit').onclick = exitToHome;
   $('sync-now').onclick = () => sync();
   $('save-client').onclick = saveClient;
-  $('nav-settings').onclick = renderSettings;
+  $('nav-settings').onclick = () => { if (marksDirty) { marksDirty = false; syncSoon(); } renderSettings(); };
+  $('nav-notes').onclick = renderNotes;
+  $('more-body').onclick = onMore;
+  $('notes-list').onclick = onNotes;
+  $('notes-cover').onchange = () => $('notes-list').classList.toggle('cover', $('notes-cover').checked);
   $('start').onclick = startClick;
   $('more-new').onclick = moreNew;
   $('reveal').onclick = reveal;
@@ -668,6 +760,7 @@ function init() {
   PACKS = D.packs; sentences = D.sentences;
   sentences.sort((a, b) => a.video - b.video || a.n - b.n);     // oldest video first
   byId = Object.fromEntries(sentences.map((s) => [s.id, s]));
+  buildNoteIndex(); updateNavNotes();
   renderHome();
   if (googleReady()) loadGsi();
 }
