@@ -95,6 +95,18 @@ details.hid { margin-top: 8px; color: var(--muted); } details.hid summary { curs
 #notes-list.cover .m { filter: blur(7px); cursor: pointer; } #notes-list.cover .m.show { filter: none; }
 #notes h3 { margin: 18px 0 4px; }
 #notes label.check { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+/* tiny mark buttons: just a star (review) and a cross (known) */
+.act { display: inline-flex; gap: 0; margin: 0 0 0 6px; vertical-align: baseline; white-space: nowrap; }
+button.mk { border: 0; background: none; padding: 0 4px; font-size: .95rem; line-height: 1.2; color: var(--muted); border-radius: 4px; }
+button.mk:hover { color: var(--fg); }
+button.mk.star.on { color: #e0a800; }
+/* hidden items: small, no borders */
+details.hid { margin-top: 2px; border: 0; padding: 0; font-size: .78rem; color: var(--muted); }
+details.hid summary { cursor: pointer; opacity: .7; }
+details.hid table.vocab { font-size: .8rem; } .hid .vocab td { border-top: 0; padding: 1px 8px 1px 0; } .hid .vocab td.w { font-size: .9rem; }
+.hid .k { display: none; } .hid ul.gram { font-size: .8rem; margin: 2px 0; } .hid ul.gram li { margin-bottom: 2px; }
+/* "Guardar y salir": far from the answer buttons (bottom left, small) */
+.exit { margin: 36px 0 6px; text-align: left; } .exit button { font-size: .8rem; opacity: .6; }
 
 </style>
 </head>
@@ -164,14 +176,13 @@ details.hid { margin-top: 8px; color: var(--muted); } details.hid summary { curs
     </div>
     <p id="practice-note" class="muted small center hidden">Repaso extra de esta sesión: no cambia el intervalo.</p>
 
-    <p class="center"><button id="save-exit" class="link">Guardar y salir</button></p>
-
     <details id="more">
       <summary>Saber más sobre la frase</summary>
       <div id="more-body"></div>
     </details>
     </div>
     </div>
+    <p class="exit"><button id="save-exit" class="link">Guardar y salir</button></p>
   </section>
 
   <!-- Notes marked for review -->
@@ -499,8 +510,8 @@ function toggleMark(k, a) { state.marks[k] = { s: markOf(k) === a ? null : a, t:
 const hasKanji = (x) => /[一-鿿々]/.test(x || '');     // readings only for kanji, never repeat kana
 function markButtons(k) {
   const m = markOf(k);
-  return `<span class="act"><button class="mk${m === 'review' ? ' on' : ''}" data-k="${esc(k)}" data-a="review">${m === 'review' ? '★ En repaso' : '☆ Repasar'}</button>` +
-    `<button class="mk" data-k="${esc(k)}" data-a="hide">${m === 'hide' ? 'Mostrar' : 'Ya lo sé'}</button></span>`;
+  return `<span class="act"><button class="mk star${m === 'review' ? ' on' : ''}" data-k="${esc(k)}" data-a="review" title="${m === 'review' ? 'En repaso (pulsa para quitar)' : 'Marcar para repasar'}">${m === 'review' ? '★' : '☆'}</button>` +
+    `<button class="mk" data-k="${esc(k)}" data-a="hide" title="${m === 'hide' ? 'Volver a mostrar' : 'Ya lo sé: ocultar'}">${m === 'hide' ? '↺' : '×'}</button></span>`;
 }
 let moreS = null;
 function renderMore(s) {
@@ -508,8 +519,8 @@ function renderMore(s) {
   const t = s.notes;
   if (!t) { $('more-body').innerHTML = '<p class="muted small">Todavía no hay notas para esta frase.</p>'; return; }
   const vrow = (v) => `<tr><td lang="ja" class="w">${esc(v.w)}</td><td lang="ja">${hasKanji(v.w) ? esc(v.r) : ''}</td>
-    <td>${esc(v.m)}${v.k ? `<div class="k" lang="ja">${esc(v.k)}</div>` : ''}${markButtons('v:' + v.w)}</td></tr>`;
-  const grow = (g) => `<li><b lang="ja">${esc(g.p)}</b><br>${esc(g.e)}<br>${markButtons('g:' + g.p)}</li>`;
+    <td>${esc(v.m)}${markButtons('v:' + v.w)}${v.k ? `<div class="k" lang="ja">${esc(v.k)}</div>` : ''}</td></tr>`;
+  const grow = (g) => `<li><b lang="ja">${esc(g.p)}</b>${markButtons('g:' + g.p)}<br>${esc(g.e)}</li>`;
   const split = (arr, key) => [arr.filter((x) => markOf(key(x)) !== 'hide'), arr.filter((x) => markOf(key(x)) === 'hide')];
   const [vShow, vHide] = split(t.vocab || [], (v) => 'v:' + v.w), [gShow, gHide] = split(t.grammar || [], (g) => 'g:' + g.p);
   const vt = (arr) => (arr.length ? `<table class="vocab">${arr.map(vrow).join('')}</table>` : '');
@@ -549,8 +560,8 @@ function updateNavNotes() { const n = reviewKeys().length; $('nav-notes').textCo
 function renderNotes() {
   const keys = reviewKeys();
   $('notes-info').textContent = keys.length
-    ? `${keys.length} marcadas para repasar. Márcalas con «☆ Repasar» en «Saber más» durante el estudio.`
-    : 'Todavía no has marcado nada. Pulsa «☆ Repasar» junto a una palabra o una estructura en «Saber más» (después de ver la respuesta).';
+    ? `${keys.length} marcadas para repasar. Márcalas con la estrella ☆ en «Saber más» durante el estudio.`
+    : 'Todavía no has marcado nada. Pulsa la estrella ☆ junto a una palabra o una estructura en «Saber más» (después de ver la respuesta).';
   const row = (k) => {
     const e = noteIndex.get(k), first = e.items[0], v = e.kind === 'v';
     const meaning = e.items.map((x) => esc(v ? x.m : x.e)).join(' · ');
