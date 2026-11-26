@@ -119,7 +119,7 @@ label.file input { display: none; }
       </tbody>
     </table>
     <p class="muted small" id="totals"></p>
-    <p class="muted small">Cada acierto multiplica el intervalo por 1,5–2,5 (más si respondes rápido); un fallo lo divide entre 4. Una frase pasa a practicarse también en ES → JA cuando su intervalo en JA → ES llega a 4 días.</p>
+    <p class="muted small">Cada acierto multiplica el intervalo por 1,5–2,5 (más si respondes rápido); un fallo lo divide entre 4. Una frase pasa a practicarse también en ES → JA cuando su intervalo en JA → ES llega a 60 días.</p>
   </section>
 
   <!-- Study card -->
@@ -200,7 +200,7 @@ label.file input { display: none; }
 const GOOD_MIN = 1.5, GOOD_MAX = 2.5;      // growth factor for a right answer: slowest ... fastest
 const FAST_EXTRA = 3, SLOW_EXTRA = 20;     // seconds waited beyond the think time: <= FAST -> GOOD_MAX, >= SLOW -> GOOD_MIN
 const BAD_DIV = 4, MIN_IV = 1;             // wrong answer: interval / 4 (not below 1 day)
-const UNLOCK_DAYS = 4, LEARNED_DAYS = 64, KEY = 'frases-ja-es-v1';
+const UNLOCK_DAYS = 60, LEARNED_DAYS = 64, KEY = 'frases-ja-es-v1';
 const BUCKETS = [1, 2, 4, 8, 16, 32, 64];  // lower bounds of the home-screen interval table
 const GOOGLE_KEY = 'frases-google-v1', DRIVE_FILE = 'progreso.json', DRIVE_BACKUP = 'progreso-copia.json';
 const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';   // a hidden folder only this app can see
