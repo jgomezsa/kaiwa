@@ -136,12 +136,13 @@ details.hid table.vocab { font-size: .8rem; } .hid .vocab td { border-top: 0; pa
 
     <h2>Intervalo de repaso de cada tarjeta</h2>
     <table class="boxes">
-      <thead><tr><th></th><th>1 d</th><th>2–3 d</th><th>4–7 d</th><th>8–15 d</th><th>16–31 d</th><th>32–63 d</th><th>≥ 64 d ✓</th></tr></thead>
+      <thead><tr><th></th><th title="1 día">1d</th><th title="2–3 días">3d</th><th title="4–7 días">1s</th><th title="8–15 días">2s</th><th title="16–31 días">1m</th><th title="32–63 días">2m</th><th title="64 días o más">2m+</th></tr></thead>
       <tbody>
-        <tr><th>JA → ES</th><td data-d="je" data-b="0"></td><td data-d="je" data-b="1"></td><td data-d="je" data-b="2"></td><td data-d="je" data-b="3"></td><td data-d="je" data-b="4"></td><td data-d="je" data-b="5"></td><td data-d="je" data-b="6"></td></tr>
-        <tr><th>ES → JA</th><td data-d="ej" data-b="0"></td><td data-d="ej" data-b="1"></td><td data-d="ej" data-b="2"></td><td data-d="ej" data-b="3"></td><td data-d="ej" data-b="4"></td><td data-d="ej" data-b="5"></td><td data-d="ej" data-b="6"></td></tr>
+        <tr><th>JA→ES</th><td data-d="je" data-b="0"></td><td data-d="je" data-b="1"></td><td data-d="je" data-b="2"></td><td data-d="je" data-b="3"></td><td data-d="je" data-b="4"></td><td data-d="je" data-b="5"></td><td data-d="je" data-b="6"></td></tr>
+        <tr><th>ES→JA</th><td data-d="ej" data-b="0"></td><td data-d="ej" data-b="1"></td><td data-d="ej" data-b="2"></td><td data-d="ej" data-b="3"></td><td data-d="ej" data-b="4"></td><td data-d="ej" data-b="5"></td><td data-d="ej" data-b="6"></td></tr>
       </tbody>
     </table>
+    <p class="muted small">Cada columna es el tiempo hasta la próxima repetición: d = días, s = semanas, m = meses (1d = 1 día, 3d = 2–3 días, 1s = 4–7 días, 2s = 8–15 días, 1m = 16–31 días, 2m = 32–63 días, 2m+ = 64 días o más).</p>
     <p class="muted small" id="totals"></p>
     <p class="muted small">Cada acierto multiplica el intervalo por 1,5–2,5 (más si respondes rápido); un fallo lo divide entre 4. Una frase pasa a practicarse también en ES → JA cuando su intervalo en JA → ES llega a 60 días.</p>
   </section>
