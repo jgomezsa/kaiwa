@@ -142,9 +142,7 @@ details.hid table.vocab { font-size: .8rem; } .hid .vocab td { border-top: 0; pa
         <tr><th>ES→JA</th><td data-d="ej" data-b="0"></td><td data-d="ej" data-b="1"></td><td data-d="ej" data-b="2"></td><td data-d="ej" data-b="3"></td><td data-d="ej" data-b="4"></td><td data-d="ej" data-b="5"></td><td data-d="ej" data-b="6"></td></tr>
       </tbody>
     </table>
-    <p class="muted small">Cada columna es el tiempo hasta la próxima repetición: d = días, s = semanas, m = meses (1d = 1 día, 3d = 2–3 días, 1s = 4–7 días, 2s = 8–15 días, 1m = 16–31 días, 2m = 32–63 días, 2m+ = 64 días o más).</p>
     <p class="muted small" id="totals"></p>
-    <p class="muted small">Cada acierto multiplica el intervalo por 1,5–2,5 (más si respondes rápido); un fallo lo divide entre 4. Una frase pasa a practicarse también en ES → JA cuando su intervalo en JA → ES llega a 60 días.</p>
   </section>
 
   <!-- Study card -->
@@ -201,6 +199,10 @@ details.hid table.vocab { font-size: .8rem; } .hid .vocab td { border-top: 0; pa
     <label>Tiempo para pensar (segundos) <input id="set-think" type="number" min="0" max="30"></label>
     <label class="check"><input id="set-text" type="checkbox"> Mostrar también el texto de la pregunta bajo el vídeo</label>
     <button id="save-settings" class="primary">Guardar</button>
+
+    <h2>Cómo funciona el repaso</h2>
+    <p class="muted small">En la pantalla de inicio, cada columna de la tabla es el tiempo hasta la próxima repetición: d = días, s = semanas, m = meses (1d = 1 día, 3d = 2–3 días, 1s = 4–7 días, 2s = 8–15 días, 1m = 16–31 días, 2m = 32–63 días, 2m+ = 64 días o más).</p>
+    <p class="muted small">Cada acierto multiplica el intervalo por 1,5–2,5 (más si respondes rápido); un fallo lo divide entre 4. Una frase pasa a practicarse también en ES → JA cuando su intervalo en JA → ES llega a 60 días.</p>
 
     <h2>Cuenta de Google</h2>
     <p class="muted small" id="google-help"></p>
@@ -353,6 +355,7 @@ function renderHome() {
   const lvTxt = lv === null ? 'todos los niveles completados' : `nivel ${lv} de 5 (${NAMES[lv]}): ${sentences.filter((x) => x.level === lv && state.cards[cardId(x.id, 'je')]).length}/${sentences.filter((x) => x.level === lv).length} vistas`;
   $('totals').textContent = `${sentences.length} frases en total · ${started} empezadas · ${sentences.length - started} sin empezar · ${lvTxt}`;
   $('start').classList.toggle('hidden', due + nw === 0);
+  $('start').textContent = googleReady() && !synced ? 'Iniciar sesión y empezar' : 'Empezar sesión';   // the sign-in happens on this very click
   $('done-msg').classList.toggle('hidden', due + nw > 0);
   const left = unstarted().length;
   $('more-new').textContent = `+ ${Math.min(extraStep(), left)} tarjetas nuevas más hoy`;
@@ -697,9 +700,6 @@ async function doSync() {
   if (!session) renderHome();
   if (!$('settings').classList.contains('hidden')) renderGoogle();
 }
-// the progress is downloaded at the first touch after opening the app (the sign-in pop-up needs a click or a key press)
-let autoTried = false;
-function firstTouch() { if (!autoTried && googleReady() && !synced) { autoTried = true; sync(); } }
 function syncSoon() { if (googleReady()) sync(); }               // called from a click/key handler (sign-in pop-up allowed)
 
 // ---------- settings / backup ----------
@@ -737,8 +737,6 @@ function importProgress(file) {
 
 // ---------- wiring ----------
 function bind() {
-  document.addEventListener('pointerdown', firstTouch, true);
-  document.addEventListener('keydown', firstTouch, true);
   $('nav-home').onclick = exitToHome;
   $('save-exit').onclick = exitToHome;
   $('sync-now').onclick = () => sync();
