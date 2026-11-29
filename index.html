@@ -119,6 +119,9 @@ button.ico { border: 0; background: none; color: var(--accent); font-size: 1.25r
 details.ex { margin: 2px 0 0; border: 0; padding: 0; background: none; font-size: .85rem; }
 details.ex summary { color: var(--muted); font-size: .78rem; cursor: pointer; }
 details.ex p { margin: 2px 0; } details.ex p[lang=ja] { font-size: 1rem; line-height: 2.1; }
+.vocab td.w, .nrow .nhead { line-height: 2; } .vocab rt, .nrow .nhead rt { font-size: .5em; color: var(--accent); }
+/* progress bar fills upwards */
+.progress { display: flex; flex-direction: column; justify-content: flex-end; }
 
 </style>
 </head>
@@ -520,6 +523,18 @@ const markOf = (k) => (state.marks[k] || {}).s || null;
 let marksDirty = false;                                // marks changed since the last sync: upload when leaving the view
 function toggleMark(k, a) { state.marks[k] = { s: markOf(k) === a ? null : a, t: Date.now() }; marksDirty = true; save(); }
 const hasKanji = (x) => /[一-鿿々]/.test(x || '');     // readings only for kanji, never repeat kana
+const toHira = (x) => x.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));    // same length as the input
+function furiWord(w, r) {
+  if (!hasKanji(w) || !r) return w;
+  const parts = w.match(/[一-鿿々]+|[^一-鿿々]+/g) || [];
+  const re = new RegExp('^' + parts.map((p) => (/[一-鿿々]/.test(p[0]) ? '(.+?)'
+    : [...p].map((ch) => (/[぀-ヿ]/.test(ch) ? toHira(ch).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      : '(?:' + ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')?')).join(''))).join('') + '$', 'd');
+  const m = re.exec(toHira(r));
+  if (!m) return `{${w}|${r}}`;                                   // could not align: reading over the whole word
+  let g = 0;
+  return parts.map((p) => { if (!/[一-鿿々]/.test(p[0])) return p; g++; const [a, b] = m.indices[g]; return `{${p}|${r.slice(a, b)}}`; }).join('');
+}
 function markButtons(k) {
   const m = markOf(k);
   return `<span class="act"><button class="mk star${m === 'review' ? ' on' : ''}" data-k="${esc(k)}" data-a="review" title="${m === 'review' ? 'En repaso (pulsa para quitar)' : 'Marcar para repasar'}">${m === 'review' ? '★' : '☆'}</button>` +
@@ -538,17 +553,17 @@ function renderMore(s) {
   moreS = s;
   const t = s.notes;
   if (!t) { $('more-body').innerHTML = '<p class="muted small">Todavía no hay notas para esta frase.</p>'; return; }
-  const vrow = (v, hid) => `<tr><td lang="ja" class="w">${esc(v.w)}</td><td lang="ja">${hasKanji(v.w) ? esc(v.r) : ''}</td>
-    <td>${esc(v.m)}${markButtons('v:' + v.w)}${v.k ? `<div class="k" lang="ja">${esc(v.k)}</div>` : ''}${hid ? '' : examplesFor('v:' + v.w, s)}</td></tr>`;
+  const vrow = (v) => `<tr><td lang="ja" class="w">${ruby(furiWord(v.w, v.r))}</td>
+    <td>${esc(v.m)}${markButtons('v:' + v.w)}${v.k ? `<div class="k" lang="ja">${esc(v.k)}</div>` : ''}</td></tr>`;
   const grow = (g, hid) => `<li><b lang="ja">${esc(g.p)}</b>${markButtons('g:' + g.p)}<br>${esc(g.e)}${hid ? '' : examplesFor('g:' + g.p, s)}</li>`;
   const split = (arr, key) => [arr.filter((x) => markOf(key(x)) !== 'hide'), arr.filter((x) => markOf(key(x)) === 'hide')];
   const [vShow, vHide] = split(t.vocab || [], (v) => 'v:' + v.w), [gShow, gHide] = split(t.grammar || [], (g) => 'g:' + g.p);
-  const vt = (arr, hid) => (arr.length ? `<table class="vocab">${arr.map((v) => vrow(v, hid)).join('')}</table>` : '');
+  const vt = (arr) => (arr.length ? `<table class="vocab">${arr.map(vrow).join('')}</table>` : '');
   const gt = (arr, hid) => (arr.length ? `<ul class="gram">${arr.map((g) => grow(g, hid)).join('')}</ul>` : '');
   const hid = (n, what, body) => (n ? `<details class="hid"><summary>${what} oculto (${n})</summary>${body}</details>` : '');
   $('more-body').innerHTML = `
     <p class="furi" lang="ja">${ruby(t.furigana || s.ja)}</p>
-    ${(t.vocab || []).length ? `<h3>Vocabulario</h3>${vt(vShow)}${hid(vHide.length, 'Vocabulario', vt(vHide, true))}` : ''}
+    ${(t.vocab || []).length ? `<h3>Vocabulario</h3>${vt(vShow)}${hid(vHide.length, 'Vocabulario', vt(vHide))}` : ''}
     ${(t.grammar || []).length ? `<h3>Gramática</h3>${gt(gShow)}${hid(gHide.length, 'Gramática', gt(gHide, true))}` : ''}
     ${t.note ? `<h3>Nota</h3><p>${esc(t.note)}</p>` : ''}`;
 }
@@ -587,7 +602,7 @@ function renderNotes() {
     const meaning = e.items.map((x) => esc(v ? x.m : x.e)).join(' · ');
     const kan = v && first.k ? `<div class="k small muted" lang="ja">${esc(first.k)}</div>` : '';
     const ex = e.sents.slice(0, 3).map((s) => `<p lang="ja">${ruby((s.notes && s.notes.furigana) || s.ja)}</p><p class="muted">${esc(s.es)}</p>`).join('');
-    return `<div class="nrow"><div class="nhead" lang="ja">${esc(v ? first.w : first.p)}${v && hasKanji(first.w) ? `<span class="r">${esc(first.r)}</span>` : ''}</div>
+    return `<div class="nrow"><div class="nhead" lang="ja">${v ? ruby(furiWord(first.w, first.r)) : esc(first.p)}</div>
       <div class="m">${meaning}${kan}</div><details><summary>Ejemplos</summary>${ex}</details>${markButtons(k)}</div>`;
   };
   const vk = keys.filter((k) => k[0] === 'v'), gk = keys.filter((k) => k[0] === 'g');
