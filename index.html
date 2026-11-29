@@ -108,6 +108,36 @@ details.hid table.vocab { font-size: .8rem; } .hid .vocab td { border-top: 0; pa
 /* "Guardar y salir": far from the answer buttons (bottom left, small) */
 .exit { margin: 36px 0 6px; text-align: left; } .exit button { font-size: .8rem; opacity: .6; }
 
+/* ---- study screen: compact, so the answer buttons are visible on a phone without scrolling ---- */
+.progress { position: fixed; right: 0; top: 0; bottom: 0; width: 4px; height: auto; border-radius: 0; background: var(--line); z-index: 5; }
+#bar { width: 100%; height: 0; transition: height .3s; }
+.info { font-size: .75rem; margin: 4px 0 6px; }
+.line { display: flex; align-items: center; justify-content: center; gap: 2px; }
+.line p { margin: 4px 0; }
+button.ico { border: 0; background: none; color: var(--accent); font-size: 1.25rem; line-height: 1; padding: 2px 6px; }
+.card .line + .line { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 2px; }
+@media (max-width: 819px) {
+  main { padding: 8px 12px 16px; }
+  kbd { display: none; }
+  .study-grid { display: grid; grid-template-columns: minmax(0, 48%) minmax(0, 1fr); gap: 8px 10px; align-items: start; }
+  .study-grid .rcol { display: contents; }
+  .study-grid .vcol { grid-column: 1; grid-row: 1 / span 2; }
+  .study-grid video { width: 100%; height: auto; }
+  .study-grid .card { grid-column: 2; grid-row: 1; margin-top: 0; padding: 6px 8px; }
+  .study-grid #think { grid-column: 2; grid-row: 2; align-self: start; }
+  .study-grid #grade { grid-column: 1 / -1; grid-row: 3; }
+  .study-grid #practice-note { grid-column: 1 / -1; grid-row: 4; margin: 0; }
+  .study-grid #more { grid-column: 1 / -1; grid-row: 5; margin-top: 4px; }
+  .thinkbar { margin-top: 2px; }
+  button.big { padding: 10px 6px; font-size: 1rem; margin-top: 8px; }
+  .grade { margin-top: 0; gap: 8px; } .grade button { padding: 10px 4px; }
+  .front, .back { font-size: 1.15rem; }
+  .exit { margin-top: 18px; }
+}
+details.ex { margin: 2px 0 0; border: 0; padding: 0; background: none; font-size: .85rem; }
+details.ex summary { color: var(--muted); font-size: .78rem; cursor: pointer; }
+details.ex p { margin: 2px 0; } details.ex p[lang=ja] { font-size: 1rem; line-height: 2.1; }
+
 </style>
 </head>
 <body>
@@ -130,6 +160,7 @@ details.hid table.vocab { font-size: .8rem; } .hid .vocab td { border-top: 0; pa
     </div>
     <button id="start" class="primary big">Empezar sesión</button>
     <p id="done-msg" class="muted hidden">¡Nada más para hoy! Vuelve mañana, o añade más tarjetas nuevas.</p>
+    <button id="start-offline" class="link small hidden">Empezar sin sincronizar</button>
     <button id="more-new" class="hidden"></button>
     <p id="sync-box" class="center small hidden"><span id="sync-status" class="muted"></span>
       <button id="sync-now" class="link">Sincronizar con Google</button></p>
@@ -148,24 +179,18 @@ details.hid table.vocab { font-size: .8rem; } .hid .vocab td { border-top: 0; pa
   <!-- Study card -->
   <section id="study" class="view hidden">
     <div class="progress"><div id="bar"></div></div>
-    <p class="muted small center"><span id="dir-label"></span> · <span id="pos"></span> · <span id="box-label"></span></p>
+    <p class="muted info center"><span id="dir-label"></span> · <span id="pos"></span> · <span id="box-label"></span></p>
     <div class="study-grid">
-    <div><video id="video" playsinline preload="auto"></video><p id="video-error" class="small hidden"></p></div>
-    <div>
+    <div class="vcol"><video id="video" playsinline preload="auto"></video><p id="video-error" class="small hidden"></p></div>
+    <div class="rcol">
     <div class="card">
-      <div class="texts">
-        <p id="front-text" class="front"></p>
-        <p id="back-text" class="back hidden"></p>
-      </div>
-      <div class="replay">
-        <button id="replay-front" class="link">↻ Repetir pregunta</button>
-        <button id="replay-back" class="link hidden">↻ Repetir respuesta</button>
-      </div>
+      <div class="line"><p id="front-text" class="front"></p><button id="replay-front" class="ico" title="Repetir pregunta" aria-label="Repetir pregunta">↻</button></div>
+      <div id="back-line" class="line hidden"><p id="back-text" class="back"></p><button id="replay-back" class="ico" title="Repetir respuesta" aria-label="Repetir respuesta">↻</button></div>
     </div>
 
     <div id="think" class="center">
       <div class="thinkbar"><div id="thinkfill"></div></div>
-      <button id="reveal" class="primary big" disabled>Mostrar respuesta <kbd>Espacio</kbd></button>
+      <button id="reveal" class="primary big">Mostrar respuesta <kbd>Espacio</kbd></button>
     </div>
 
     <div id="grade" class="grade hidden">
@@ -339,6 +364,7 @@ function showView(v) {
   for (const s of document.querySelectorAll('.view')) s.classList.toggle('hidden', s.id !== v);
   if (v !== 'study') { $('video').pause(); clearInterval(thinkTimer); }
   document.querySelector('main').classList.toggle('wide', v === 'study');
+  document.querySelector('footer').classList.toggle('hidden', v === 'study');
 }
 function renderHome() {
   rollDay();
@@ -355,7 +381,6 @@ function renderHome() {
   const lvTxt = lv === null ? 'todos los niveles completados' : `nivel ${lv} de 5 (${NAMES[lv]}): ${sentences.filter((x) => x.level === lv && state.cards[cardId(x.id, 'je')]).length}/${sentences.filter((x) => x.level === lv).length} vistas`;
   $('totals').textContent = `${sentences.length} frases en total · ${started} empezadas · ${sentences.length - started} sin empezar · ${lvTxt}`;
   $('start').classList.toggle('hidden', due + nw === 0);
-  $('start').textContent = googleReady() && !synced ? 'Iniciar sesión y empezar' : 'Empezar sesión';   // the sign-in happens on this very click
   $('done-msg').classList.toggle('hidden', due + nw > 0);
   const left = unstarted().length;
   $('more-new').textContent = `+ ${Math.min(extraStep(), left)} tarjetas nuevas más hoy`;
@@ -367,7 +392,7 @@ function renderHome() {
 // ---------- study ----------
 let thinkTimer = null;
 async function startClick() {                       // download the progress from Google before the first session after opening
-  if (googleReady() && !synced) await sync();
+  if (googleReady() && !synced) { await sync(); if (!synced) return renderHome(); }   // not signed in: stay here, the error is shown
   startSession();
 }
 function startSession() {
@@ -379,7 +404,7 @@ function startSession() {
 }
 function current() { return session.queue[session.pos]; }
 async function moreNew() {                           // add today's extra quota and start studying right away
-  if (googleReady() && !synced) await sync();
+  if (googleReady() && !synced) { await sync(); if (!synced) return renderHome(); }
   rollDay(); state.daily.extra += extraStep(); save(); startSession();
 }
 function exitToHome() {                               // "Guardar y salir" / Inicio: leave and save to Google
@@ -438,12 +463,12 @@ function showCard() {
   $('dir-label').textContent = dir === 'je' ? 'JA → ES' : 'ES → JA';
   $('pos').textContent = `${session.pos + 1} / ${session.queue.length}`;
   $('box-label').textContent = item.practice ? 'repaso extra' : (c ? `intervalo ${fmtDays(c.iv)}` : 'nueva');
-  $('bar').style.width = `${100 * session.pos / session.queue.length}%`;
+  $('bar').style.height = `${100 * session.pos / session.queue.length}%`;          // vertical bar on the right edge
   $('front-text').textContent = front.text;
   $('front-text').classList.toggle('hidden', !state.settings.showText);
   $('front-text').lang = dir === 'je' ? 'ja' : 'es';
   $('back-text').textContent = back.text; $('back-text').lang = dir === 'je' ? 'es' : 'ja';
-  $('back-text').classList.add('hidden'); $('replay-back').classList.add('hidden');
+  $('back-line').classList.add('hidden');
   $('grade').classList.add('hidden'); $('practice-note').classList.add('hidden');
   $('think').classList.remove('hidden'); $('reveal').disabled = false; $('thinkfill').style.width = '0';   // the answer can be asked for at any moment
   $('more').open = false; $('more').classList.add('hidden'); renderMore(s);   // shown after the answer (it would give it away)
@@ -480,7 +505,7 @@ function reveal() {
   const item = current();
   clearInterval(thinkTimer);
   $('think').classList.add('hidden');
-  $('back-text').classList.remove('hidden'); $('replay-back').classList.remove('hidden');
+  $('back-line').classList.remove('hidden');
   stampExtra(item);
   const iv0 = (state.cards[item.id] || { iv: MIN_IV }).iv;       // what each button would schedule
   for (const b of document.querySelectorAll('#grade button'))
@@ -519,22 +544,30 @@ function markButtons(k) {
     `<button class="mk" data-k="${esc(k)}" data-a="hide" title="${m === 'hide' ? 'Volver a mostrar' : 'Ya lo sé: ocultar'}">${m === 'hide' ? '↺' : '×'}</button></span>`;
 }
 let moreS = null;
+// other sentences of the app that use the same word / pattern (collapsed; not the current sentence)
+function examplesFor(key, cur) {
+  const e = noteIndex && noteIndex.get(key);
+  const ex = e ? e.sents.filter((x) => x.id !== cur.id).slice(0, 3) : [];
+  if (!ex.length) return '';
+  return `<details class="ex"><summary>Ejemplos (${ex.length})</summary>${ex.map((x) =>
+    `<p lang="ja">${ruby((x.notes && x.notes.furigana) || x.ja)}</p><p class="muted">${esc(x.es)}</p>`).join('')}</details>`;
+}
 function renderMore(s) {
   moreS = s;
   const t = s.notes;
   if (!t) { $('more-body').innerHTML = '<p class="muted small">Todavía no hay notas para esta frase.</p>'; return; }
-  const vrow = (v) => `<tr><td lang="ja" class="w">${esc(v.w)}</td><td lang="ja">${hasKanji(v.w) ? esc(v.r) : ''}</td>
-    <td>${esc(v.m)}${markButtons('v:' + v.w)}${v.k ? `<div class="k" lang="ja">${esc(v.k)}</div>` : ''}</td></tr>`;
-  const grow = (g) => `<li><b lang="ja">${esc(g.p)}</b>${markButtons('g:' + g.p)}<br>${esc(g.e)}</li>`;
+  const vrow = (v, hid) => `<tr><td lang="ja" class="w">${esc(v.w)}</td><td lang="ja">${hasKanji(v.w) ? esc(v.r) : ''}</td>
+    <td>${esc(v.m)}${markButtons('v:' + v.w)}${v.k ? `<div class="k" lang="ja">${esc(v.k)}</div>` : ''}${hid ? '' : examplesFor('v:' + v.w, s)}</td></tr>`;
+  const grow = (g, hid) => `<li><b lang="ja">${esc(g.p)}</b>${markButtons('g:' + g.p)}<br>${esc(g.e)}${hid ? '' : examplesFor('g:' + g.p, s)}</li>`;
   const split = (arr, key) => [arr.filter((x) => markOf(key(x)) !== 'hide'), arr.filter((x) => markOf(key(x)) === 'hide')];
   const [vShow, vHide] = split(t.vocab || [], (v) => 'v:' + v.w), [gShow, gHide] = split(t.grammar || [], (g) => 'g:' + g.p);
-  const vt = (arr) => (arr.length ? `<table class="vocab">${arr.map(vrow).join('')}</table>` : '');
-  const gt = (arr) => (arr.length ? `<ul class="gram">${arr.map(grow).join('')}</ul>` : '');
+  const vt = (arr, hid) => (arr.length ? `<table class="vocab">${arr.map((v) => vrow(v, hid)).join('')}</table>` : '');
+  const gt = (arr, hid) => (arr.length ? `<ul class="gram">${arr.map((g) => grow(g, hid)).join('')}</ul>` : '');
   const hid = (n, what, body) => (n ? `<details class="hid"><summary>${what} oculto (${n})</summary>${body}</details>` : '');
   $('more-body').innerHTML = `
     <p class="furi" lang="ja">${ruby(t.furigana || s.ja)}</p>
-    ${(t.vocab || []).length ? `<h3>Vocabulario</h3>${vt(vShow)}${hid(vHide.length, 'Vocabulario', vt(vHide))}` : ''}
-    ${(t.grammar || []).length ? `<h3>Gramática</h3>${gt(gShow)}${hid(gHide.length, 'Gramática', gt(gHide))}` : ''}
+    ${(t.vocab || []).length ? `<h3>Vocabulario</h3>${vt(vShow)}${hid(vHide.length, 'Vocabulario', vt(vHide, true))}` : ''}
+    ${(t.grammar || []).length ? `<h3>Gramática</h3>${gt(gShow)}${hid(gHide.length, 'Gramática', gt(gHide, true))}` : ''}
     ${t.note ? `<h3>Nota</h3><p>${esc(t.note)}</p>` : ''}`;
 }
 function onMore(e) {                                   // a mark button in the "Saber más" panel
@@ -550,7 +583,7 @@ function buildNoteIndex() {
   noteIndex = new Map();
   const add = (key, kind, item, s) => {
     let e = noteIndex.get(key); if (!e) noteIndex.set(key, (e = { kind, items: [], sents: [] }));
-    if (e.sents.length < 3) e.sents.push(s);
+    if (e.sents.length < 4) e.sents.push(s);           // up to 4, so 3 remain after leaving out the current sentence
     const sig = kind === 'v' ? item.m : item.e;
     if (e.items.length < 3 && !e.items.some((x) => (kind === 'v' ? x.m : x.e) === sig)) e.items.push(item);
   };
@@ -571,7 +604,7 @@ function renderNotes() {
     const e = noteIndex.get(k), first = e.items[0], v = e.kind === 'v';
     const meaning = e.items.map((x) => esc(v ? x.m : x.e)).join(' · ');
     const kan = v && first.k ? `<div class="k small muted" lang="ja">${esc(first.k)}</div>` : '';
-    const ex = e.sents.map((s) => `<p lang="ja">${ruby((s.notes && s.notes.furigana) || s.ja)}</p><p class="muted">${esc(s.es)}</p>`).join('');
+    const ex = e.sents.slice(0, 3).map((s) => `<p lang="ja">${ruby((s.notes && s.notes.furigana) || s.ja)}</p><p class="muted">${esc(s.es)}</p>`).join('');
     return `<div class="nrow"><div class="nhead" lang="ja">${esc(v ? first.w : first.p)}${v && hasKanji(first.w) ? `<span class="r">${esc(first.r)}</span>` : ''}</div>
       <div class="m">${meaning}${kan}</div><details><summary>Ejemplos</summary>${ex}</details>${markButtons(k)}</div>`;
   };
@@ -597,17 +630,28 @@ let synced = false, syncing = false, token = null, tokenExp = 0, tokenClient = n
 const saveGcfg = () => { try { localStorage.setItem(GOOGLE_KEY, JSON.stringify(gcfg)); } catch (e) { /* ignore */ } };
 const googleReady = () => !!gcfg.clientId && location.protocol.startsWith('http');
 
+// what the main button says tells whether you are signed in and what the press will do
+function startLabel() {
+  if (!googleReady()) return 'Empezar sesión';
+  if (syncing) return 'Conectando con Google…';
+  if (synced) return 'Empezar sesión';
+  return gcfg.error ? 'Reintentar inicio de sesión' : 'Iniciar sesión y empezar';
+}
 function renderGoogle() {
+  $('start').textContent = startLabel(); $('start').disabled = syncing;
+  $('start-offline').classList.toggle('hidden', !(googleReady() && !synced && !syncing && gcfg.error));
   const file = location.protocol === 'file:', baked = !!window.DEFAULT_GOOGLE_CLIENT_ID;   // client ID built into the page: nothing to paste
   $('client-row').classList.toggle('hidden', baked); $('save-client').classList.toggle('hidden', baked);
-  $('sync-now').textContent = gcfg.last ? 'Sincronizar con Google' : 'Iniciar sesión con Google';
+  $('sync-now').textContent = synced ? 'Sincronizar ahora' : 'Iniciar sesión con Google';
   $('google-help').innerHTML = baked ? 'Tu progreso se guarda en una carpeta oculta de tu Google Drive que solo ve esta app. Se descarga al empezar y se guarda al terminar la sesión.' : file
     ? 'La sincronización con Google no funciona si abres el archivo con doble clic. Abre la app con <b>start.bat</b> (http://localhost:8765).'
     : 'Pega aquí el ID de cliente de tu proyecto de Google Cloud (tipo «Aplicación web», origen autorizado <b>' + esc(location.origin) + '</b>). El progreso se guarda en una carpeta oculta de tu Google Drive que solo ve esta app.';
   $('sync-box').classList.toggle('hidden', !googleReady());
   if (!googleReady()) return;
   const when = gcfg.last ? new Date(gcfg.last).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : null;
-  $('sync-status').textContent = syncing ? 'Sincronizando…' : (gcfg.error ? gcfg.error + ' · ' : '') + (when ? `Última sincronización: ${when}` : 'Sin sincronizar todavía');
+  $('sync-status').textContent = syncing ? 'Conectando con Google…'
+    : synced ? `✓ Sesión de Google iniciada${when ? ' · sincronizado ' + when : ''}`
+    : (gcfg.error ? gcfg.error : 'No has iniciado sesión en Google');
   $('google-msg').textContent = $('sync-status').textContent;
 }
 function saveClient() {
@@ -747,6 +791,7 @@ function bind() {
   $('notes-list').onclick = onNotes;
   $('notes-cover').onchange = () => $('notes-list').classList.toggle('cover', $('notes-cover').checked);
   $('start').onclick = startClick;
+  $('start-offline').onclick = startSession;
   $('more-new').onclick = moreNew;
   $('reveal').onclick = reveal;
   for (const b of document.querySelectorAll('#grade button')) b.onclick = () => answer(b.dataset.g);
@@ -761,7 +806,7 @@ function bind() {
     else if (e.key === '1') answer('bad');
     else if (e.key === '2') answer('almost');
     else if (e.key === '3') answer('good');
-    else if (e.key === 'r' || e.key === 'R') ($('grade').classList.contains('hidden') ? $('replay-front') : $('replay-back')).click();
+    else if (e.key === 'r' || e.key === 'R') ($('think').classList.contains('hidden') ? $('replay-back') : $('replay-front')).click();   // answer replay only once revealed
   });
 }
 
