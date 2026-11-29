@@ -116,24 +116,6 @@ details.hid table.vocab { font-size: .8rem; } .hid .vocab td { border-top: 0; pa
 .line p { margin: 4px 0; }
 button.ico { border: 0; background: none; color: var(--accent); font-size: 1.25rem; line-height: 1; padding: 2px 6px; }
 .card .line + .line { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 2px; }
-@media (max-width: 819px) {
-  main { padding: 8px 12px 16px; }
-  kbd { display: none; }
-  .study-grid { display: grid; grid-template-columns: minmax(0, 48%) minmax(0, 1fr); gap: 8px 10px; align-items: start; }
-  .study-grid .rcol { display: contents; }
-  .study-grid .vcol { grid-column: 1; grid-row: 1 / span 2; }
-  .study-grid video { width: 100%; height: auto; }
-  .study-grid .card { grid-column: 2; grid-row: 1; margin-top: 0; padding: 6px 8px; }
-  .study-grid #think { grid-column: 2; grid-row: 2; align-self: start; }
-  .study-grid #grade { grid-column: 1 / -1; grid-row: 3; }
-  .study-grid #practice-note { grid-column: 1 / -1; grid-row: 4; margin: 0; }
-  .study-grid #more { grid-column: 1 / -1; grid-row: 5; margin-top: 4px; }
-  .thinkbar { margin-top: 2px; }
-  button.big { padding: 10px 6px; font-size: 1rem; margin-top: 8px; }
-  .grade { margin-top: 0; gap: 8px; } .grade button { padding: 10px 4px; }
-  .front, .back { font-size: 1.15rem; }
-  .exit { margin-top: 18px; }
-}
 details.ex { margin: 2px 0 0; border: 0; padding: 0; background: none; font-size: .85rem; }
 details.ex summary { color: var(--muted); font-size: .78rem; cursor: pointer; }
 details.ex p { margin: 2px 0; } details.ex p[lang=ja] { font-size: 1rem; line-height: 2.1; }
