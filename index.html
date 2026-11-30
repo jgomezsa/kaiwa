@@ -130,6 +130,12 @@ details.hid table.vocab { font-size: .85rem; } .hid .vocab td.w { font-size: 1re
 @media (pointer: coarse) { kbd { display: none; } }
 .grade { grid-template-columns: repeat(4, 1fr); gap: 8px; } .grade .easy { background: var(--accent); }
 .sethead { font-size: .95rem; margin: 22px 0 2px; }
+/* progress chart on the home screen */
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: .78rem; color: var(--muted); margin: 0 0 8px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; } .legend i.grey { background: var(--line); }
+.crow { margin: 0 0 10px; } .clabel { font-size: .85rem; font-weight: 600; margin-bottom: 3px; }
+.cbar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--line); opacity: .95; }
+.cnums { font-size: .8rem; margin-top: 2px; display: flex; gap: 8px; flex-wrap: wrap; } .cnums .g { color: var(--muted); }
 
 </style>
 </head>
@@ -158,14 +164,8 @@ details.hid table.vocab { font-size: .85rem; } .hid .vocab td.w { font-size: 1re
     <p id="sync-box" class="center small hidden"><span id="sync-status" class="muted"></span>
       <button id="sync-now" class="link">Sincronizar con Google</button></p>
 
-    <h2>Intervalo de repaso de cada tarjeta</h2>
-    <table class="boxes">
-      <thead><tr><th></th><th title="1 día">1d</th><th title="2–3 días">3d</th><th title="4–7 días">1s</th><th title="8–15 días">2s</th><th title="16–31 días">1m</th><th title="32–63 días">2m</th><th title="64 días o más">2m+</th></tr></thead>
-      <tbody>
-        <tr><th>JA→ES</th><td data-d="je" data-b="0"></td><td data-d="je" data-b="1"></td><td data-d="je" data-b="2"></td><td data-d="je" data-b="3"></td><td data-d="je" data-b="4"></td><td data-d="je" data-b="5"></td><td data-d="je" data-b="6"></td></tr>
-        <tr><th>ES→JA</th><td data-d="ej" data-b="0"></td><td data-d="ej" data-b="1"></td><td data-d="ej" data-b="2"></td><td data-d="ej" data-b="3"></td><td data-d="ej" data-b="4"></td><td data-d="ej" data-b="5"></td><td data-d="ej" data-b="6"></td></tr>
-      </tbody>
-    </table>
+    <h2>Progreso por nivel</h2>
+    <div id="chart"></div>
     <p class="muted small" id="totals"></p>
   </section>
 
@@ -263,7 +263,7 @@ const FAST_EXTRA = 3, SLOW_EXTRA = 20;     // seconds waited beyond the think ti
 const BAD_DIV = 4, MIN_IV = 1;             // wrong answer: interval / 4 (not below 1 day)
 const EASY_MULT = 5;                       // 'Fácil': interval x 5
 const UNLOCK_DAYS = 60, LEARNED_DAYS = 64, KEY = 'frases-ja-es-v1';
-const BUCKETS = [1, 2, 4, 8, 16, 32, 64];  // lower bounds of the home-screen interval table
+const CATS = [['1d', 1, '#d1453b'], ['3d', 3, '#e8833a'], ['1s', 7, '#e3b21e'], ['1m', 30, '#8bc34a'], ['3m', 90, '#2e9d57'], ['+3m', Infinity, '#5b6fd6']];   // [label, max interval in days, colour]
 const GOOGLE_KEY = 'frases-google-v1', DRIVE_FILE = 'progreso.json', DRIVE_BACKUP = 'progreso-copia.json';
 const LOG_URL = window.DEFAULT_LOG_URL || '';          // Apps Script web app that appends a row per sign-in to a Google Sheet (optional)
 const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata'         // a hidden folder only this app can see
@@ -373,16 +373,32 @@ function showView(v) {
   document.querySelector('main').classList.toggle('wide', v === 'study');
   document.querySelector('footer').classList.toggle('hidden', v === 'study');
 }
+// one stacked bar per difficulty level (JA→ES cards) and one for the ES→JA cards: a colour per interval category, grey = not started
+function renderChart() {
+  const catOf = (iv) => CATS.findIndex((c) => iv <= c[1]);
+  const NAMES = ['', 'muy fácil', 'fácil', 'normal', 'difícil', 'muy difícil'];
+  const rows = [1, 2, 3, 4, 5].map((n) => {
+    const list = sentences.filter((x) => x.level === n), counts = CATS.map(() => 0);
+    for (const x of list) { const c = state.cards[cardId(x.id, 'je')]; if (c) counts[catOf(c.iv)]++; }
+    return { label: `Nivel ${n} · ${NAMES[n]}`, total: list.length, counts };
+  });
+  const ej = CATS.map(() => 0);
+  for (const [id, c] of Object.entries(state.cards)) if (id.endsWith(':ej') && byId[id.split(':')[0]]) ej[catOf(c.iv)]++;
+  rows.push({ label: 'ES → JA', total: sentences.length, counts: ej });
+  const legend = '<div class="legend">' + CATS.map((c) => `<span><i style="background:${c[2]}"></i>${c[0]}</span>`).join('') + '<span><i class="grey"></i>sin ver</span></div>';
+  $('chart').innerHTML = legend + rows.map((r) => {
+    const seen = r.counts.reduce((a, b) => a + b, 0), pct = (n) => (r.total ? (100 * n) / r.total : 0);
+    const segs = r.counts.map((n, i) => (n ? `<div style="width:${pct(n)}%;background:${CATS[i][2]}" title="${CATS[i][0]}: ${n}"></div>` : '')).join('');
+    const nums = r.counts.map((n, i) => (n ? `<b style="color:${CATS[i][2]}">${n}</b>` : '')).join(' ') + (r.total - seen ? ` <span class="g">${r.total - seen}</span>` : '');
+    return `<div class="crow"><div class="clabel">${r.label}</div><div class="cbar">${segs}</div><div class="cnums">${nums}</div></div>`;
+  }).join('');
+}
 function renderHome() {
   rollDay();
   const due = dueCards().length, nw = Math.min(newLeft(), newCards(1e9).length);
   $('due-count').textContent = due; $('new-count').textContent = nw;
   $('learned-count').textContent = Object.values(state.cards).filter((c) => c.iv >= LEARNED_DAYS).length;
-  const bucket = (iv) => BUCKETS.filter((b) => iv >= b).length - 1;
-  for (const td of document.querySelectorAll('.boxes td')) {
-    const n = Object.entries(state.cards).filter(([id, c]) => id.endsWith(':' + td.dataset.d) && bucket(c.iv) === +td.dataset.b).length;
-    td.textContent = n || '·';
-  }
+  renderChart();
   const started = new Set(Object.keys(state.cards).map((id) => id.split(':')[0])).size;
   const lv = currentLevel(), NAMES = ['', 'muy fácil', 'fácil', 'normal', 'difícil', 'muy difícil'];
   const lvTxt = lv === null ? (enabledLevels().length ? 'todas las frases de los niveles activos están empezadas' : 'ningún nivel activado (Ajustes)') : `nivel ${lv} de 5 (${NAMES[lv]}): ${sentences.filter((x) => x.level === lv && state.cards[cardId(x.id, 'je')]).length}/${sentences.filter((x) => x.level === lv).length} vistas`;
