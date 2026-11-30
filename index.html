@@ -136,6 +136,8 @@ details.hid table.vocab { font-size: .85rem; } .hid .vocab td.w { font-size: 1re
 .crow { margin: 0 0 10px; } .clabel { font-size: .85rem; font-weight: 600; margin-bottom: 3px; }
 .cbar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--line); opacity: .95; }
 .cnums { font-size: .8rem; margin-top: 2px; display: flex; gap: 8px; flex-wrap: wrap; } .cnums .g { color: var(--muted); }
+.crow { display: grid; grid-template-columns: 58px 1fr; column-gap: 8px; align-items: center; margin: 0 0 8px; }
+.crow .clabel { margin: 0; font-size: .8rem; } .crow .cnums { grid-column: 2; }
 
 </style>
 </head>
@@ -166,7 +168,6 @@ details.hid table.vocab { font-size: .85rem; } .hid .vocab td.w { font-size: 1re
 
     <h2>Progreso por nivel</h2>
     <div id="chart"></div>
-    <p class="muted small" id="totals"></p>
   </section>
 
   <!-- Study card -->
@@ -224,6 +225,7 @@ details.hid table.vocab { font-size: .85rem; } .hid .vocab td.w { font-size: 1re
     <label class="check"><input id="lv3" type="checkbox"> <span id="lvt3">Nivel 3 · normal</span></label>
     <label class="check"><input id="lv4" type="checkbox"> <span id="lvt4">Nivel 4 · difícil</span></label>
     <label class="check"><input id="lv5" type="checkbox"> <span id="lvt5">Nivel 5 · muy difícil</span></label>
+    <label class="check"><input id="set-mix" type="checkbox"> <span>Mezclar niveles: pueden salir frases de todos los niveles marcados, y cada nivel con la mitad de probabilidad que el anterior (nivel 2 = 1/2, nivel 3 = 1/4… respecto al nivel 1)</span></label>
     <button id="save-settings" class="primary">Guardar</button>
 
     <h2>Cómo funciona el repaso</h2>
@@ -274,7 +276,7 @@ let sentences = [], byId = {}, state, session = null, PACKS = [];
 
 // ---------- storage ----------
 function defaultState() {
-  return { cards: {}, settings: { newPerDay: 10, think: 3, showText: true, levels: [1, 2, 3, 4, 5] }, daily: { day: today(), newDone: 0, extra: 0 }, marks: {} };
+  return { cards: {}, settings: { newPerDay: 10, think: 3, showText: true, levels: [1, 2, 3, 4, 5], mixLevels: false }, daily: { day: today(), newDone: 0, extra: 0 }, marks: {} };
 }
 // progress saved with the old 6-box system: box b -> interval 2^(b-1) days (1...32), box 7 (learned) -> 64 days
 function migrate(s) {
@@ -327,7 +329,14 @@ function currentLevel() {
   const u = unstarted();
   return u.length ? Math.min(...u.map((s) => s.level)) : null;
 }
+// "Mezclar niveles": every ticked level can supply new cards, a sentence of level L with weight 2^-(L-1) (level 3 is 4x less likely than level 1)
+function newCardsMixed(limit) {
+  return unstarted().map((x) => ({ x, k: Math.pow(Math.random(), Math.pow(2, x.level - 1)) }))   // weighted sampling without replacement
+    .sort((a, b) => b.k - a.k).slice(0, limit).map((o) => cardId(o.x.id, 'je'));
+}
+const newAvailable = () => (state.settings.mixLevels ? unstarted().length : newCards(1e9).length);
 function newCards(limit) {
+  if (state.settings.mixLevels) return newCardsMixed(limit);
   const lv = currentLevel();
   if (lv === null) return [];
   return unstarted().filter((s) => s.level === lv)
@@ -376,15 +385,14 @@ function showView(v) {
 // one stacked bar per difficulty level (JA→ES cards) and one for the ES→JA cards: a colour per interval category, grey = not started
 function renderChart() {
   const catOf = (iv) => CATS.findIndex((c) => iv <= c[1]);
-  const NAMES = ['', 'muy fácil', 'fácil', 'normal', 'difícil', 'muy difícil'];
   const rows = [1, 2, 3, 4, 5].map((n) => {
     const list = sentences.filter((x) => x.level === n), counts = CATS.map(() => 0);
     for (const x of list) { const c = state.cards[cardId(x.id, 'je')]; if (c) counts[catOf(c.iv)]++; }
-    return { label: `Nivel ${n} · ${NAMES[n]}`, total: list.length, counts };
+    return { label: `Nivel ${n}`, total: list.length, counts };
   });
   const ej = CATS.map(() => 0);
   for (const [id, c] of Object.entries(state.cards)) if (id.endsWith(':ej') && byId[id.split(':')[0]]) ej[catOf(c.iv)]++;
-  rows.push({ label: 'ES → JA', total: sentences.length, counts: ej });
+  rows.push({ label: 'ES→JA', total: sentences.length, counts: ej });
   const legend = '<div class="legend">' + CATS.map((c) => `<span><i style="background:${c[2]}"></i>${c[0]}</span>`).join('') + '<span><i class="grey"></i>sin ver</span></div>';
   $('chart').innerHTML = legend + rows.map((r) => {
     const seen = r.counts.reduce((a, b) => a + b, 0), pct = (n) => (r.total ? (100 * n) / r.total : 0);
@@ -395,14 +403,10 @@ function renderChart() {
 }
 function renderHome() {
   rollDay();
-  const due = dueCards().length, nw = Math.min(newLeft(), newCards(1e9).length);
+  const due = dueCards().length, nw = Math.min(newLeft(), newAvailable());
   $('due-count').textContent = due; $('new-count').textContent = nw;
   $('learned-count').textContent = Object.values(state.cards).filter((c) => c.iv >= LEARNED_DAYS).length;
   renderChart();
-  const started = new Set(Object.keys(state.cards).map((id) => id.split(':')[0])).size;
-  const lv = currentLevel(), NAMES = ['', 'muy fácil', 'fácil', 'normal', 'difícil', 'muy difícil'];
-  const lvTxt = lv === null ? (enabledLevels().length ? 'todas las frases de los niveles activos están empezadas' : 'ningún nivel activado (Ajustes)') : `nivel ${lv} de 5 (${NAMES[lv]}): ${sentences.filter((x) => x.level === lv && state.cards[cardId(x.id, 'je')]).length}/${sentences.filter((x) => x.level === lv).length} vistas`;
-  $('totals').textContent = `${sentences.length} frases en total · ${started} empezadas · ${sentences.length - started} sin empezar · ${lvTxt}`;
   $('start').classList.toggle('hidden', due + nw === 0);
   $('done-msg').classList.toggle('hidden', due + nw > 0);
   const left = unstarted().length;
@@ -798,6 +802,7 @@ function renderSettings() {
   $('set-new').value = state.settings.newPerDay; $('set-think').value = state.settings.think;
   $('set-text').checked = state.settings.showText; $('settings-msg').textContent = '';
   const NAMES = ['', 'muy fácil', 'fácil', 'normal', 'difícil', 'muy difícil'];
+  $('set-mix').checked = !!state.settings.mixLevels;
   for (let n = 1; n <= 5; n++) {
     $('lv' + n).checked = enabledLevels().includes(n);
     const tot = sentences.filter((x) => x.level === n).length, seen = sentences.filter((x) => x.level === n && state.cards[cardId(x.id, 'je')]).length;
@@ -811,6 +816,7 @@ function saveSettings() {
   state.settings.think = Math.max(0, Math.min(30, parseFloat($('set-think').value) || 0));
   state.settings.showText = $('set-text').checked;
   state.settings.levels = [1, 2, 3, 4, 5].filter((n) => $('lv' + n).checked);
+  state.settings.mixLevels = $('set-mix').checked;
   save(); $('settings-msg').textContent = 'Guardado.';
 }
 function exportProgress() {
