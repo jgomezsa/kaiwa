@@ -122,6 +122,12 @@ details.ex p { margin: 2px 0; } details.ex p[lang=ja] { font-size: 1rem; line-he
 .vocab td.w, .nrow .nhead { line-height: 2; } .vocab rt, .nrow .nhead rt { font-size: .5em; color: var(--accent); }
 /* progress bar fills upwards */
 .progress { display: flex; flex-direction: column; justify-content: flex-end; }
+/* bigger vocabulary and furigana */
+table.vocab { font-size: 1.05rem; } .vocab td.w { font-size: 1.35rem; line-height: 2.2; } .vocab rt, .nrow .nhead rt { font-size: .62em; }
+.vocab .k { font-size: .88rem; } .nrow .nhead { font-size: 1.3rem; line-height: 2.2; } .furi rt { font-size: .56em; }
+details.hid table.vocab { font-size: .85rem; } .hid .vocab td.w { font-size: 1rem; line-height: 1.8; } .hid .vocab rt { font-size: .6em; }
+/* touch screens (phones, tablets): no keyboard shortcut hints */
+@media (pointer: coarse) { kbd { display: none; } }
 
 </style>
 </head>
