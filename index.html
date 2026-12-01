@@ -446,22 +446,27 @@ function renderForecast() {
   $('fslides').scrollLeft = fSlide * $('fslides').clientWidth;
   showSlide(fSlide);
 }
-// one line per difficulty level: how many of its JA→ES cards are in each interval category (not-started cards left out)
+// one line per difficulty level: how many of its JA→ES cards have each interval, on a LOGARITHMIC x axis (1 day … 400 days) with
+// 30 log-spaced bins; optional smoothing (weighted moving average). Not-started cards are left out.
+const HBINS = 30, HMAX = 400;
 function histogram() {
-  const W = 320, H = 150, L = 30, R = 8, T = 10, B = 24, n = CATS.length;
-  const catOf = (iv) => CATS.findIndex((c) => iv <= c[1]);
+  const W = 320, H = 160, L = 30, R = 8, T = 10, B = 24, smooth = state.settings.smooth !== false;
+  const binOf = (iv) => Math.min(HBINS - 1, Math.max(0, Math.floor((Math.log(Math.max(1, iv)) / Math.log(HMAX)) * HBINS)));
+  const K = [1, 2, 3, 2, 1];
   const data = [1, 2, 3, 4, 5].map((lv) => {
-    const cnt = CATS.map(() => 0);
-    for (const x of sentences) if (x.level === lv) { const c = state.cards[cardId(x.id, 'je')]; if (c) cnt[catOf(c.iv)]++; }
-    return cnt;
+    const cnt = Array(HBINS).fill(0);
+    for (const x of sentences) if (x.level === lv) { const c = state.cards[cardId(x.id, 'je')]; if (c) cnt[binOf(c.iv)]++; }
+    if (!smooth) return cnt;
+    return cnt.map((_, i) => { let a = 0, w = 0; K.forEach((k, j) => { const m = i + j - 2; if (m >= 0 && m < HBINS) { a += k * cnt[m]; w += k; } }); return a / w; });
   });
-  const max = Math.max(5, ...data.flat()), X = (i) => L + ((W - L - R) * i) / (n - 1), Y = (v) => T + (H - T - B) * (1 - v / max);
+  const max = Math.max(3, ...data.flat()), X = (i) => L + ((W - L - R) * (i + 0.5)) / HBINS, Y = (v) => T + (H - T - B) * (1 - v / max);
+  const xd = (d) => L + ((W - L - R) * Math.log(d)) / Math.log(HMAX);                 // x of an interval in days
   const grid = [0, 0.5, 1].map((f) => `<line x1="${L}" x2="${W - R}" y1="${Y(max * f)}" y2="${Y(max * f)}" class="gl"/><text x="${L - 4}" y="${Y(max * f) + 3}" text-anchor="end" class="gt">${Math.round(max * f)}</text>`).join('');
-  const xl = CATS.map((c, i) => `<text x="${X(i)}" y="${H - 8}" text-anchor="middle" class="gt">${c[0]}</text>`).join('');
-  const lines = data.map((cnt, k) => `<polyline fill="none" stroke="${LVCOL[k]}" stroke-width="2" points="${cnt.map((v, i) => X(i) + ',' + Y(v)).join(' ')}"/>`
-    + cnt.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="2.6" fill="${LVCOL[k]}"><title>Nivel ${k + 1} · ${CATS[i][0]}: ${v}</title></circle>`).join('')).join('');
+  const ticks = [[1, '1d'], [3, '3d'], [7, '1s'], [30, '1m'], [90, '3m'], [365, '1a']];
+  const xl = ticks.map(([d, t]) => `<line x1="${xd(d)}" x2="${xd(d)}" y1="${T}" y2="${H - B}" class="gl"/><text x="${xd(d)}" y="${H - 8}" text-anchor="middle" class="gt">${t}</text>`).join('');
+  const lines = data.map((cnt, k) => `<polyline fill="none" stroke="${LVCOL[k]}" stroke-width="2" stroke-linejoin="round" points="${cnt.map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ')}"/>`).join('');
   const legend = '<div class="legend">' + LVCOL.map((c, k) => `<span><i style="background:${c}"></i>Nivel ${k + 1}</span>`).join('') + '</div>';
-  return `<svg viewBox="0 0 ${W} ${H}" class="hist">${grid}${xl}${lines}</svg>${legend}`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="hist">${grid}${xl}${lines}</svg>${legend}<p class="center" style="margin:0"><button id="hsm" class="link small">${smooth ? 'Quitar suavizado' : 'Suavizar líneas'}</button></p>`;
 }
 function showSlide(i) {
   fSlide = i; $('ftitle').textContent = FTITLES[i];
@@ -925,6 +930,7 @@ function bind() {
   $('notes-cover').onchange = () => $('notes-list').classList.toggle('cover', $('notes-cover').checked);
   $('start').onclick = startClick;
   $('fslides').addEventListener('scroll', () => { const el = $('fslides'), i = Math.round(el.scrollLeft / Math.max(1, el.clientWidth)); if (i !== fSlide) showSlide(i); });
+  $('fhist').addEventListener('click', (e) => { if (e.target.id === 'hsm') { state.settings.smooth = state.settings.smooth === false; save(); $('fhist').innerHTML = histogram(); } });
   $('fprev').onclick = () => slideTo(Math.max(0, fSlide - 1)); $('fnext').onclick = () => slideTo(Math.min(2, fSlide + 1));
   $('start-offline').onclick = startSession;
   $('more-new').onclick = moreNew;
