@@ -147,6 +147,15 @@ details.hid table.vocab { font-size: .85rem; } .hid .vocab td.w { font-size: 1re
 .fn { font-size: .72rem; color: var(--muted); height: 1.1em; } .fl { font-size: .72rem; color: var(--muted); margin-top: 3px; }
 .fwrap { flex: 1; min-height: 0; width: 100%; display: flex; align-items: flex-end; }
 .fplot { height: 150px; }
+/* swipeable forecast */
+.fhead { display: flex; align-items: center; justify-content: space-between; } .fhead h2 { font-size: 1.05rem; }
+.fnav button.ico { font-size: 1.6rem; padding: 0 8px; }
+#fslides { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+#fslides::-webkit-scrollbar { display: none; }
+.fslide { flex: 0 0 100%; scroll-snap-align: start; min-width: 0; }
+.fdots { display: flex; justify-content: center; gap: 6px; margin-top: 6px; } .fdots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); } .fdots i.on { background: var(--accent); }
+svg.hist { width: 100%; height: auto; display: block; } .hist .gl { stroke: var(--line); stroke-width: 1; } .hist .gt { fill: var(--muted); font-size: 9px; }
+#fhist .legend { justify-content: center; margin-top: 4px; }
 
 </style>
 </head>
@@ -177,8 +186,10 @@ details.hid table.vocab { font-size: .85rem; } .hid .vocab td.w { font-size: 1re
 
     <h2>Progreso por nivel</h2>
     <div id="chart"></div>
-    <h2>Repasos de los próximos días</h2>
-    <div id="forecast"></div>
+    <div class="fhead"><h2 id="ftitle">Repasos de los próximos días</h2>
+      <span class="fnav"><button id="fprev" class="ico" aria-label="Anterior">‹</button><button id="fnext" class="ico" aria-label="Siguiente">›</button></span></div>
+    <div id="fslides"><div class="fslide" id="fdays"></div><div class="fslide" id="fweeks"></div><div class="fslide" id="fhist"></div></div>
+    <div class="fdots"><i class="on"></i><i></i><i></i></div>
   </section>
 
   <!-- Study card -->
@@ -413,25 +424,56 @@ function renderChart() {
     return `<div class="crow"><div class="clabel">${r.label}</div><div class="cbar">${segs}</div><div class="cnums">${nums}</div></div>`;
   }).join('');
 }
-// bar plot of the cards that fall due today (including overdue) and on each of the next 10 days; the last bar = later
+// bar plots of the cards that fall due: per day (today incl. overdue + next 10 days + later) and per week (12 weeks);
+// two slides in a swipeable strip (touch: drag; computer: the arrows)
+let fSlide = 0;
+const FTITLES = ['Repasos de los próximos días', 'Repasos de las próximas semanas', 'Progreso por intervalo'];
+const LVCOL = ['#d1453b', '#e8833a', '#e3b21e', '#2e9d57', '#5b6fd6'];     // line colour of levels 1..5
+function bars(cnt, labels, cls) {
+  const max = Math.max(1, ...cnt);
+  return '<div class="fplot">' + cnt.map((n, i) => `<div class="fcol${i === 0 ? ' now' : ''}"><span class="fn">${n || ''}</span><div class="fwrap"><div class="fbar" style="height:${(100 * n) / max}%"></div></div><span class="fl">${labels[i]}</span></div>`).join('') + '</div>';
+}
 function renderForecast() {
-  const t = today(), cnt = Array(12).fill(0), DOW = ['do', 'lu', 'ma', 'mi', 'ju', 'vi', 'sá'];
+  const t = today(), days = Array(12).fill(0), weeks = Array(12).fill(0), DOW = ['do', 'lu', 'ma', 'mi', 'ju', 'vi', 'sá'];
   for (const [id, c] of Object.entries(state.cards)) {
     if (!byId[id.split(':')[0]]) continue;
-    cnt[Math.min(Math.max(0, (c.due ?? t) - t), 11)]++;
+    const d = Math.max(0, (c.due ?? t) - t);
+    days[Math.min(d, 11)]++; weeks[Math.min(Math.floor(d / 7), 11)]++;
   }
-  const max = Math.max(1, ...cnt);
-  $('forecast').innerHTML = '<div class="fplot">' + cnt.map((n, i) => {
-    const lab = i === 0 ? 'hoy' : i === 11 ? '11+' : DOW[new Date(Date.now() + i * 86400000).getDay()];
-    return `<div class="fcol${i === 0 ? ' now' : ''}"><span class="fn">${n || ''}</span><div class="fwrap"><div class="fbar" style="height:${(100 * n) / max}%"></div></div><span class="fl">${lab}</span></div>`;
-  }).join('') + '</div>';
+  $('fdays').innerHTML = bars(days, days.map((_, i) => (i === 0 ? 'hoy' : i === 11 ? '11+' : DOW[new Date(Date.now() + i * 86400000).getDay()])));
+  $('fweeks').innerHTML = bars(weeks, weeks.map((_, i) => (i === 11 ? '12+' : String(i + 1))));
+  $('fhist').innerHTML = histogram();
+  $('fslides').scrollLeft = fSlide * $('fslides').clientWidth;
+  showSlide(fSlide);
 }
+// one line per difficulty level: how many of its JA→ES cards are in each interval category (not-started cards left out)
+function histogram() {
+  const W = 320, H = 150, L = 30, R = 8, T = 10, B = 24, n = CATS.length;
+  const catOf = (iv) => CATS.findIndex((c) => iv <= c[1]);
+  const data = [1, 2, 3, 4, 5].map((lv) => {
+    const cnt = CATS.map(() => 0);
+    for (const x of sentences) if (x.level === lv) { const c = state.cards[cardId(x.id, 'je')]; if (c) cnt[catOf(c.iv)]++; }
+    return cnt;
+  });
+  const max = Math.max(5, ...data.flat()), X = (i) => L + ((W - L - R) * i) / (n - 1), Y = (v) => T + (H - T - B) * (1 - v / max);
+  const grid = [0, 0.5, 1].map((f) => `<line x1="${L}" x2="${W - R}" y1="${Y(max * f)}" y2="${Y(max * f)}" class="gl"/><text x="${L - 4}" y="${Y(max * f) + 3}" text-anchor="end" class="gt">${Math.round(max * f)}</text>`).join('');
+  const xl = CATS.map((c, i) => `<text x="${X(i)}" y="${H - 8}" text-anchor="middle" class="gt">${c[0]}</text>`).join('');
+  const lines = data.map((cnt, k) => `<polyline fill="none" stroke="${LVCOL[k]}" stroke-width="2" points="${cnt.map((v, i) => X(i) + ',' + Y(v)).join(' ')}"/>`
+    + cnt.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="2.6" fill="${LVCOL[k]}"><title>Nivel ${k + 1} · ${CATS[i][0]}: ${v}</title></circle>`).join('')).join('');
+  const legend = '<div class="legend">' + LVCOL.map((c, k) => `<span><i style="background:${c}"></i>Nivel ${k + 1}</span>`).join('') + '</div>';
+  return `<svg viewBox="0 0 ${W} ${H}" class="hist">${grid}${xl}${lines}</svg>${legend}`;
+}
+function showSlide(i) {
+  fSlide = i; $('ftitle').textContent = FTITLES[i];
+  document.querySelectorAll('.fdots i').forEach((d, k) => d.classList.toggle('on', k === i));
+}
+function slideTo(i) { const el = $('fslides'); el.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' }); showSlide(i); }
 function renderHome() {
   rollDay();
   const due = dueCards().length, nw = Math.min(newLeft(), newAvailable());
   $('due-count').textContent = due; $('new-count').textContent = nw;
   $('learned-count').textContent = Object.values(state.cards).filter((c) => c.iv >= LEARNED_DAYS).length;
-  renderChart(); renderForecast();
+  renderChart();
   $('start').classList.toggle('hidden', due + nw === 0);
   $('done-msg').classList.toggle('hidden', due + nw > 0);
   const left = unstarted().length;
@@ -439,6 +481,7 @@ function renderHome() {
   $('more-new').classList.toggle('hidden', left === 0);
   showView('home');
   renderGoogle();
+  renderForecast();
 }
 
 // ---------- study ----------
@@ -881,6 +924,8 @@ function bind() {
   $('notes-list').onclick = onNotes;
   $('notes-cover').onchange = () => $('notes-list').classList.toggle('cover', $('notes-cover').checked);
   $('start').onclick = startClick;
+  $('fslides').addEventListener('scroll', () => { const el = $('fslides'), i = Math.round(el.scrollLeft / Math.max(1, el.clientWidth)); if (i !== fSlide) showSlide(i); });
+  $('fprev').onclick = () => slideTo(Math.max(0, fSlide - 1)); $('fnext').onclick = () => slideTo(Math.min(2, fSlide + 1));
   $('start-offline').onclick = startSession;
   $('more-new').onclick = moreNew;
   $('reveal').onclick = reveal;
