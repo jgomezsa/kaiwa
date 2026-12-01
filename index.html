@@ -139,6 +139,14 @@ details.hid table.vocab { font-size: .85rem; } .hid .vocab td.w { font-size: 1re
 .crow { display: grid; grid-template-columns: 58px 1fr; column-gap: 8px; align-items: center; margin: 0 0 8px; }
 .crow .clabel { margin: 0; font-size: .8rem; } .crow .cnums { grid-column: 2; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #2e9d57; color: #fff; padding: 10px 18px; border-radius: 12px; font-size: .95rem; box-shadow: 0 4px 14px rgba(0,0,0,.25); z-index: 20; }
+/* forecast bars */
+.fplot { display: flex; align-items: flex-end; gap: 4px; height: 130px; }
+.fcol { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; }
+.fbar { width: 100%; background: var(--accent); border-radius: 4px 4px 0 0; min-height: 2px; opacity: .85; flex: none; }
+.fcol.now .fbar { background: var(--bad); opacity: 1; }
+.fn { font-size: .72rem; color: var(--muted); height: 1.1em; } .fl { font-size: .72rem; color: var(--muted); margin-top: 3px; }
+.fwrap { flex: 1; min-height: 0; width: 100%; display: flex; align-items: flex-end; }
+.fplot { height: 150px; }
 
 </style>
 </head>
@@ -169,6 +177,8 @@ details.hid table.vocab { font-size: .85rem; } .hid .vocab td.w { font-size: 1re
 
     <h2>Progreso por nivel</h2>
     <div id="chart"></div>
+    <h2>Repasos de los próximos días</h2>
+    <div id="forecast"></div>
   </section>
 
   <!-- Study card -->
@@ -403,12 +413,25 @@ function renderChart() {
     return `<div class="crow"><div class="clabel">${r.label}</div><div class="cbar">${segs}</div><div class="cnums">${nums}</div></div>`;
   }).join('');
 }
+// bar plot of the cards that fall due today (including overdue) and on each of the next 10 days; the last bar = later
+function renderForecast() {
+  const t = today(), cnt = Array(12).fill(0), DOW = ['do', 'lu', 'ma', 'mi', 'ju', 'vi', 'sá'];
+  for (const [id, c] of Object.entries(state.cards)) {
+    if (!byId[id.split(':')[0]]) continue;
+    cnt[Math.min(Math.max(0, (c.due ?? t) - t), 11)]++;
+  }
+  const max = Math.max(1, ...cnt);
+  $('forecast').innerHTML = '<div class="fplot">' + cnt.map((n, i) => {
+    const lab = i === 0 ? 'hoy' : i === 11 ? '11+' : DOW[new Date(Date.now() + i * 86400000).getDay()];
+    return `<div class="fcol${i === 0 ? ' now' : ''}"><span class="fn">${n || ''}</span><div class="fwrap"><div class="fbar" style="height:${(100 * n) / max}%"></div></div><span class="fl">${lab}</span></div>`;
+  }).join('') + '</div>';
+}
 function renderHome() {
   rollDay();
   const due = dueCards().length, nw = Math.min(newLeft(), newAvailable());
   $('due-count').textContent = due; $('new-count').textContent = nw;
   $('learned-count').textContent = Object.values(state.cards).filter((c) => c.iv >= LEARNED_DAYS).length;
-  renderChart();
+  renderChart(); renderForecast();
   $('start').classList.toggle('hidden', due + nw === 0);
   $('done-msg').classList.toggle('hidden', due + nw > 0);
   const left = unstarted().length;
