@@ -156,6 +156,7 @@ details.hid table.vocab { font-size: .85rem; } .hid .vocab td.w { font-size: 1re
 .fdots { display: flex; justify-content: center; gap: 6px; margin-top: 6px; } .fdots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); } .fdots i.on { background: var(--accent); }
 svg.hist { width: 100%; height: auto; display: block; } .hist .gl { stroke: var(--line); stroke-width: 1; } .hist .gt { fill: var(--muted); font-size: 9px; }
 #fhist .legend { justify-content: center; margin-top: 4px; }
+.cstats { display: flex; align-items: flex-end; justify-content: center; gap: 10px; font-size: .72rem; opacity: .6; margin: -4px 0 6px; } .cstats svg { display: block; }
 
 </style>
 </head>
@@ -196,6 +197,7 @@ svg.hist { width: 100%; height: auto; display: block; } .hist .gl { stroke: var(
   <section id="study" class="view hidden">
     <div class="progress"><div id="bar"></div></div>
     <p class="muted info center"><span id="dir-label"></span> · <span id="pos"></span> · <span id="box-label"></span></p>
+    <div id="cstats" class="cstats"></div>
     <div class="study-grid">
     <div class="vcol"><video id="video" playsinline preload="auto"></video><p id="video-error" class="small hidden"></p></div>
     <div class="rcol">
@@ -384,11 +386,16 @@ function nextInterval(iv, g, extra) {
 const days = (iv) => Math.max(1, Math.round(iv));
 const fmtDays = (iv) => (iv < 10 && Math.abs(iv - Math.round(iv)) > 0.05 ? iv.toFixed(1).replace('.', ',') : String(Math.round(iv))) + ' d';
 
-function grade(id, g, extra) {
+// rt = seconds from the end of the question clip until the button was pressed. Per card: c.n = presses per button,
+// c.h = the last HIST_MAX presses [button, rt] (oldest first)
+const HIST_MAX = 20;
+function grade(id, g, extra, rt) {
   const t = today();
   let c = state.cards[id];
   if (!c) { c = state.cards[id] = { iv: MIN_IV, due: t, seen: 0, lapses: 0 }; state.daily.newDone++; }
   c.seen++; c.last = t;
+  c.n = c.n || { bad: 0, almost: 0, good: 0, easy: 0 }; c.n[g] = (c.n[g] || 0) + 1;
+  c.h = (c.h || []).concat([[g, Math.round(rt * 10) / 10]]).slice(-HIST_MAX);
   if (g === 'bad') c.lapses++;
   c.iv = nextInterval(c.iv, g, extra);
   c.due = t + days(c.iv);
@@ -554,6 +561,25 @@ async function play(clip) {
   return v.play().catch(() => {});                    // autoplay can be refused before the first click
 }
 function prefetch(...clips) { for (const c of clips) clipUrl(c).catch(() => {}); }
+// discreet per-card stats: level, presses per button (tiny bars) and time-to-press of the last attempts (tiny bars)
+const GCOL = { bad: '#e5484d', almost: '#f5a524', good: '#30a46c', easy: '#3e63dd' }, GNAME = { bad: 'Mal', almost: 'Casi', good: 'Bien', easy: 'Fácil' };
+function cardStats(s, c) {
+  let h = `<span title="Nivel de dificultad">Nivel ${s.level}</span>`;
+  if (c && c.h && c.h.length) {
+    const G = ['bad', 'almost', 'good', 'easy'], mx = Math.max(1, ...G.map((g) => (c.n || {})[g] || 0));
+    h += `<svg viewBox="0 0 48 16" width="48" height="16" role="img" aria-label="Veces pulsado cada botón">` + G.map((g, i) => {
+      const n = (c.n || {})[g] || 0, bh = n ? Math.max(2, 14 * n / mx) : 0;
+      return `<rect x="${i * 12 + 1}" y="${15 - bh}" width="10" height="${bh}" fill="${GCOL[g]}"><title>${GNAME[g]}: ${n}</title></rect>`;
+    }).join('') + `<line x1="0" x2="48" y1="15.5" y2="15.5" stroke="currentColor" opacity=".3"/></svg>`;
+    const T = 30, w = 4, n = c.h.length;
+    h += `<svg viewBox="0 0 ${HIST_MAX * w} 16" width="${HIST_MAX * w}" height="16" role="img" aria-label="Tiempo hasta pulsar">` + c.h.map(([g, rt], i) => {
+      const bh = Math.max(1, 14 * Math.min(rt, T) / T);
+      return `<rect x="${i * w}" y="${15 - bh}" width="${w - 1}" height="${bh}" fill="${GCOL[g]}"><title>${GNAME[g]} · ${rt.toFixed(1).replace('.', ',')} s</title></rect>`;
+    }).join('') + `<line x1="0" x2="${HIST_MAX * w}" y1="15.5" y2="15.5" stroke="currentColor" opacity=".3"/></svg>`;
+    h += `<span class="small">${n}×</span>`;
+  }
+  return h;
+}
 function showCard() {
   showView('study');
   const item = current(), [sid, dir] = item.id.split(':'), s = byId[sid], c = state.cards[item.id];
@@ -563,6 +589,7 @@ function showCard() {
   $('dir-label').textContent = dir === 'je' ? 'JA → ES' : 'ES → JA';
   $('pos').textContent = `${session.pos + 1} / ${session.queue.length}`;
   $('box-label').textContent = item.practice ? 'repaso extra' : (c ? `intervalo ${fmtDays(c.iv)}` : 'nueva');
+  $('cstats').innerHTML = cardStats(s, c);
   $('bar').style.height = `${100 * session.pos / session.queue.length}%`;          // vertical bar on the right edge
   $('front-text').textContent = front.text;
   $('front-text').classList.toggle('hidden', !state.settings.showText);
@@ -618,7 +645,7 @@ function answer(g) {
   if ($('grade').classList.contains('hidden')) return;
   const item = current();
   stampExtra(item);
-  if (!item.practice) grade(item.id, g, item.extra);
+  if (!item.practice) grade(item.id, g, item.extra, item.tEnd ? (Date.now() - item.tEnd) / 1000 : 0);
   if ((g === 'bad' || g === 'almost') && !session.repeated.has(item.id)) {     // once more at the end of the session
     session.repeated.add(item.id); session.queue.push({ id: item.id, practice: true });
   }
