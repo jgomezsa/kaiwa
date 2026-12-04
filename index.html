@@ -157,6 +157,7 @@ details.hid table.vocab { font-size: .85rem; } .hid .vocab td.w { font-size: 1re
 svg.hist { width: 100%; height: auto; display: block; } .hist .gl { stroke: var(--line); stroke-width: 1; } .hist .gt { fill: var(--muted); font-size: 9px; }
 #fhist .legend { justify-content: center; margin-top: 4px; }
 .cstats { display: flex; align-items: flex-end; justify-content: center; gap: 10px; font-size: .72rem; opacity: .6; margin: -4px 0 6px; } .cstats svg { display: block; }
+.cstats { margin: 4px 0 6px; font-size: .75rem; opacity: .7; } #cstats { display: contents; }
 
 </style>
 </head>
@@ -196,8 +197,7 @@ svg.hist { width: 100%; height: auto; display: block; } .hist .gl { stroke: var(
   <!-- Study card -->
   <section id="study" class="view hidden">
     <div class="progress"><div id="bar"></div></div>
-    <p class="muted info center"><span id="dir-label"></span> · <span id="pos"></span> · <span id="box-label"></span></p>
-    <div id="cstats" class="cstats"></div>
+    <div class="cstats"><span id="pos"></span><span id="box-label"></span><span id="cstats"></span></div>
     <div class="study-grid">
     <div class="vcol"><video id="video" playsinline preload="auto"></video><p id="video-error" class="small hidden"></p></div>
     <div class="rcol">
@@ -565,7 +565,7 @@ function prefetch(...clips) { for (const c of clips) clipUrl(c).catch(() => {});
 // discreet per-card stats: level, presses per button (tiny bars) and time-to-press of the last attempts (tiny bars)
 const GCOL = { bad: '#e5484d', almost: '#f5a524', good: '#30a46c', easy: '#3e63dd' }, GNAME = { bad: 'Mal', almost: 'Casi', good: 'Bien', easy: 'Fácil' };
 function cardStats(s, c) {
-  let h = `<span title="Nivel de dificultad">Nivel ${s.level}</span>`;
+  let h = `<span title="Nivel de dificultad">N${s.level}</span>`;
   if (c && c.h && c.h.length) {
     const G = ['bad', 'almost', 'good', 'easy'], mx = Math.max(1, ...G.map((g) => (c.n || {})[g] || 0));
     h += `<svg viewBox="0 0 48 16" width="48" height="16" role="img" aria-label="Veces pulsado cada botón">` + G.map((g, i) => {
@@ -587,9 +587,8 @@ function showCard() {
   const front = dir === 'je' ? { text: s.ja, clip: s.ja_clip } : { text: s.es, clip: s.es_clip };
   const back = dir === 'je' ? { text: s.es, clip: s.es_clip } : { text: s.ja, clip: s.ja_clip };
   item.front = front; item.back = back;
-  $('dir-label').textContent = dir === 'je' ? 'JA → ES' : 'ES → JA';
   $('pos').textContent = `${session.pos + 1} / ${session.queue.length}`;
-  $('box-label').textContent = item.practice ? 'repaso extra' : (c ? `intervalo ${fmtDays(c.iv)}` : 'nueva');
+  $('box-label').textContent = item.practice ? 'extra' : (c ? fmtDays(c.iv) : 'nueva');
   $('cstats').innerHTML = cardStats(s, c);
   $('bar').style.height = `${100 * session.pos / session.queue.length}%`;          // vertical bar on the right edge
   $('front-text').textContent = front.text;
