@@ -441,14 +441,15 @@ function bars(cnt, labels, cls) {
   return '<div class="fplot">' + cnt.map((n, i) => `<div class="fcol${i === 0 ? ' now' : ''}"><span class="fn">${n || ''}</span><div class="fwrap"><div class="fbar" style="height:${(100 * n) / max}%"></div></div><span class="fl">${labels[i]}</span></div>`).join('') + '</div>';
 }
 function renderForecast() {
-  const t = today(), days = Array(12).fill(0), weeks = Array(12).fill(0), DOW = ['do', 'lu', 'ma', 'mi', 'ju', 'vi', 'sá'];
+  const t = today(), days = Array(13).fill(0), weeks = Array(13).fill(0), DOW = ['do', 'lu', 'ma', 'mi', 'ju', 'vi', 'sá'];
   for (const [id, c] of Object.entries(state.cards)) {
     if (!byId[id.split(':')[0]]) continue;
     const d = Math.max(0, (c.due ?? t) - t);
-    days[Math.min(d, 11)]++; weeks[Math.min(Math.floor(d / 7), 11)]++;
+    if (d <= 12) days[d]++;                              // today (incl. overdue) + the next 12 days; later ones are not shown
+    weeks[Math.min(Math.floor(d / 7), 12)]++;            // weeks 1..12, then 12+
   }
-  $('fdays').innerHTML = bars(days, days.map((_, i) => (i === 0 ? 'hoy' : i === 11 ? '11+' : DOW[new Date(Date.now() + i * 86400000).getDay()])));
-  $('fweeks').innerHTML = bars(weeks, weeks.map((_, i) => (i === 11 ? '12+' : String(i + 1))));
+  $('fdays').innerHTML = bars(days, days.map((_, i) => (i === 0 ? 'hoy' : DOW[new Date(Date.now() + i * 86400000).getDay()])));
+  $('fweeks').innerHTML = bars(weeks, weeks.map((_, i) => (i === 12 ? '12+' : String(i + 1))));
   $('fhist').innerHTML = histogram();
   $('fslides').scrollLeft = fSlide * $('fslides').clientWidth;
   showSlide(fSlide);
