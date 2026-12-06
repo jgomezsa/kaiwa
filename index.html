@@ -301,7 +301,7 @@ let sentences = [], byId = {}, state, session = null, PACKS = [];
 
 // ---------- storage ----------
 function defaultState() {
-  return { cards: {}, settings: { newPerDay: 10, think: 3, showText: true, levels: [1, 2, 3, 4, 5], mixLevels: false }, daily: { day: today(), newDone: 0, extra: 0 }, marks: {} };
+  return { cards: {}, settings: { newPerDay: 10, think: 3, showText: true, levels: [1, 2, 3, 4, 5], mixLevels: false }, daily: { day: today(), newDone: 0, extra: 0 }, marks: {}, log: [] };
 }
 // progress saved with the old 6-box system: box b -> interval 2^(b-1) days (1...32), box 7 (learned) -> 64 days
 function migrate(s) {
@@ -313,6 +313,7 @@ function migrate(s) {
     delete c.box;
   }
   s.daily = { extra: 0, ...(s.daily || defaultState().daily) };
+  s.log = Array.isArray(s.log) ? s.log : [];   // study sessions for statistics: [{ s: start ms, e: end ms, d: day number, n: cards graded, p: extra repeats, g: [Mal, Casi, Bien, Fácil] }]
   s.marks = s.marks || {};          // note marks: { 'v:単語' | 'g:文型': { s: 'hide' | 'review' | null, t: ms } }
   return s;
 }
@@ -508,6 +509,8 @@ function startSession() {
   const queue = [...dueCards(), ...newCards(newLeft())].map((id) => ({ id, practice: false }));
   if (!queue.length) return renderHome();
   session = { queue, pos: 0, repeated: new Set(), total: queue.length };
+  session.rec = { s: Date.now(), e: Date.now(), d: today(), n: 0, p: 0, g: [0, 0, 0, 0] };   // session record (kept for statistics)
+  state.log.push(session.rec);
   showCard();
 }
 function current() { return session.queue[session.pos]; }
@@ -515,8 +518,15 @@ async function moreNew() {                           // add today's extra quota 
   if (googleReady() && !synced) { await sync(); if (!synced) return renderHome(); }
   rollDay(); state.daily.extra += extraStep(); save(); startSession();
 }
+function endSessionRec() {                            // close the session record (end time = now); drop it if nothing was answered
+  const r = session && session.rec;
+  if (!r) return;
+  if (r.n + r.p === 0) state.log = state.log.filter((x) => x !== r); else r.e = Date.now();
+  save();
+}
 function exitToHome() {                               // "Guardar y salir" / Inicio: leave and save to Google
   const wasStudying = !!session;
+  endSessionRec();
   session = null; renderHome();
   if (wasStudying || marksDirty) { marksDirty = false; syncSoon(); }
 }
@@ -646,11 +656,14 @@ function answer(g) {
   const item = current();
   stampExtra(item);
   if (!item.practice) grade(item.id, g, item.extra, item.tEnd ? (Date.now() - item.tEnd) / 1000 : 0);
+  const rec = session.rec;
+  if (item.practice) rec.p++; else { rec.n++; rec.g[['bad', 'almost', 'good', 'easy'].indexOf(g)]++; }
+  rec.e = Date.now(); save();
   if ((g === 'bad' || g === 'almost') && !session.repeated.has(item.id)) {     // once more at the end of the session
     session.repeated.add(item.id); session.queue.push({ id: item.id, practice: true });
   }
   session.pos++;
-  if (session.pos >= session.queue.length) { session = null; renderHome(); syncSoon(); }   // finished: save to Google
+  if (session.pos >= session.queue.length) { endSessionRec(); session = null; renderHome(); syncSoon(); }   // finished: save to Google
   else showCard();
 }
 
@@ -858,8 +871,11 @@ function mergeStates(a, b) {                                     // a = this dev
     : { day: da.day, newDone: Math.max(da.newDone, db.newDone), extra: Math.max(da.extra || 0, db.extra || 0) };
   const marks = { ...(b.marks || {}) };                          // per mark, the most recent decision wins
   for (const [k, m] of Object.entries(a.marks || {})) if (!marks[k] || m.t >= marks[k].t) marks[k] = m;
+  const logs = new Map((b.log || []).map((r) => [r.s, r]));      // sessions: union by start time
+  for (const r of a.log || []) if (!logs.has(r.s) || r.e >= logs.get(r.s).e) logs.set(r.s, r);
+  const log = [...logs.values()].sort((x, y) => x.s - y.s);
   const newer = (a.savedAt || 0) >= (b.savedAt || 0) ? a : b;
-  return { cards, settings: { ...defaultState().settings, ...newer.settings }, daily, marks, savedAt: Date.now() };
+  return { cards, settings: { ...defaultState().settings, ...newer.settings }, daily, marks, log, savedAt: Date.now() };
 }
 async function logAccess() {                                     // one row (time, account, device, address) per page load, after a sign-in
   loggedThisLoad = true;
@@ -937,7 +953,7 @@ function importProgress(file) {
       const s = JSON.parse(r.result);
       if (!s.cards) throw new Error('no cards');
       if (!confirm(`Esto sustituye el progreso actual por el del archivo (${Object.keys(s.cards).length} tarjetas). ¿Continuar?`)) return;
-      state = migrate({ cards: s.cards, settings: { ...defaultState().settings, ...s.settings }, daily: s.daily || defaultState().daily, marks: s.marks });
+      state = migrate({ cards: s.cards, settings: { ...defaultState().settings, ...s.settings }, daily: s.daily || defaultState().daily, marks: s.marks, log: s.log });
       save(); $('settings-msg').textContent = 'Progreso importado.';
     } catch (e) { $('settings-msg').textContent = 'El archivo no es una copia válida.'; }
   };
