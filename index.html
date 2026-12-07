@@ -158,6 +158,7 @@ svg.hist { width: 100%; height: auto; display: block; } .hist .gl { stroke: var(
 #fhist .legend { justify-content: center; margin-top: 4px; }
 .cstats { display: flex; align-items: flex-end; justify-content: center; gap: 10px; font-size: .72rem; opacity: .6; margin: -4px 0 6px; } .cstats svg { display: block; }
 .cstats { margin: 4px 0 6px; font-size: .75rem; opacity: .7; } #cstats { display: contents; }
+svg.hist .bt { fill: #fff; font-size: 11px; font-weight: 600; } #fans .legend, #ftime .legend { justify-content: center; }
 
 </style>
 </head>
@@ -190,8 +191,8 @@ svg.hist { width: 100%; height: auto; display: block; } .hist .gl { stroke: var(
     <div id="chart"></div>
     <div class="fhead"><h2 id="ftitle">Repasos de los próximos días</h2>
       <span class="fnav"><button id="fprev" class="ico" aria-label="Anterior">‹</button><button id="fnext" class="ico" aria-label="Siguiente">›</button></span></div>
-    <div id="fslides"><div class="fslide" id="fdays"></div><div class="fslide" id="fweeks"></div><div class="fslide" id="fhist"></div></div>
-    <div class="fdots"><i class="on"></i><i></i><i></i></div>
+    <div id="fslides"><div class="fslide" id="fdays"></div><div class="fslide" id="fweeks"></div><div class="fslide" id="fhist"></div><div class="fslide" id="fans"></div><div class="fslide" id="ftime"></div></div>
+    <div class="fdots"><i class="on"></i><i></i><i></i><i></i><i></i></div>
   </section>
 
   <!-- Study card -->
@@ -435,7 +436,8 @@ function renderChart() {
 // bar plots of the cards that fall due: per day (today incl. overdue + next 10 days + later) and per week (12 weeks);
 // two slides in a swipeable strip (touch: drag; computer: the arrows)
 let fSlide = 0;
-const FTITLES = ['Repasos de los próximos días', 'Repasos de las próximas semanas', 'Progreso por intervalo'];
+const FTITLES = ['Repasos de los próximos días', 'Repasos de las próximas semanas', 'Progreso por intervalo', 'Respuestas dadas', 'Tiempo hasta responder'];
+const NSLIDES = FTITLES.length;
 const LVCOL = ['#d1453b', '#e8833a', '#e3b21e', '#2e9d57', '#5b6fd6'];     // line colour of levels 1..5
 function bars(cnt, labels, cls) {
   const max = Math.max(1, ...cnt);
@@ -452,6 +454,7 @@ function renderForecast() {
   $('fdays').innerHTML = bars(days, days.map((_, i) => (i === 0 ? 'hoy' : DOW[new Date(Date.now() + i * 86400000).getDay()])));
   $('fweeks').innerHTML = bars(weeks, weeks.map((_, i) => (i === 12 ? '12+' : String(i + 1))));
   $('fhist').innerHTML = histogram();
+  $('fans').innerHTML = answersPlot(); $('ftime').innerHTML = timesPlot();
   $('fslides').scrollLeft = fSlide * $('fslides').clientWidth;
   showSlide(fSlide);
 }
@@ -476,6 +479,47 @@ function histogram() {
   const lines = data.map((cnt, k) => `<polyline fill="none" stroke="${LVCOL[k]}" stroke-width="2" stroke-linejoin="round" points="${cnt.map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ')}"/>`).join('');
   const legend = '<div class="legend">' + LVCOL.map((c, k) => `<span><i style="background:${c}"></i>Nivel ${k + 1}</span>`).join('') + '</div>';
   return `<svg viewBox="0 0 ${W} ${H}" class="hist">${grid}${xl}${lines}</svg>${legend}<p class="center" style="margin:0"><button id="hsm" class="link small">${smooth ? 'Quitar suavizado' : 'Suavizar líneas'}</button></p>`;
+}
+// share of each answer (Mal / Casi / Bien / Fácil), in total and in the last 7 days, from the session records
+function answersPlot() {
+  const G = ['bad', 'almost', 'good', 'easy'], week = Date.now() - 7 * 86400000;
+  const sum = (f) => { const t = [0, 0, 0, 0]; for (const r of state.log) if (f(r)) r.g.forEach((v, i) => { t[i] += v; }); return t; };
+  const rows = [['Total', sum(() => true)], ['Última semana', sum((r) => r.s >= week)]];
+  if (!rows[0][1].some((v) => v)) return '<p class="muted small center">Aún no hay datos: se registran desde que se activó el historial de sesiones.</p>';
+  const W = 320, L = 82, R = 8, rowH = 34;
+  const body = rows.map(([name, t], k) => {
+    const n = t.reduce((a, b) => a + b, 0), y = 14 + k * (rowH + 14);
+    let x = L;
+    const segs = n ? t.map((v, i) => {
+      const w = (W - L - R) * v / n, r = `<rect x="${x.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${rowH}" fill="${GCOL[G[i]]}"><title>${GNAME[G[i]]}: ${v} (${(100 * v / n).toFixed(1)} %)</title></rect>` +
+        (w > 26 ? `<text x="${(x + w / 2).toFixed(1)}" y="${y + rowH / 2 + 4}" text-anchor="middle" class="bt">${Math.round(100 * v / n)} %</text>` : '');
+      x += w; return r;
+    }).join('') : `<rect x="${L}" y="${y}" width="${W - L - R}" height="${rowH}" fill="var(--line)"/>`;
+    return `<text x="${L - 6}" y="${y + rowH / 2 - 1}" text-anchor="end" class="gt">${name}</text><text x="${L - 6}" y="${y + rowH / 2 + 10}" text-anchor="end" class="gt">${n} resp.</text>${segs}`;
+  }).join('');
+  const legend = '<div class="legend">' + G.map((g) => `<span><i style="background:${GCOL[g]}"></i>${GNAME[g]}</span>`).join('') + '</div>';
+  return `<svg viewBox="0 0 ${W} ${2 * (rowH + 14) + 8}" class="hist">${body}</svg>${legend}`;
+}
+// time from the end of the question clip until the button was pressed, per kind of answer: median bar + quartile range
+// (from the last 20 presses kept per card)
+function timesPlot() {
+  const G = ['bad', 'almost', 'good', 'easy'], t = { bad: [], almost: [], good: [], easy: [] };
+  for (const c of Object.values(state.cards)) for (const [g, rt] of c.h || []) if (t[g]) t[g].push(rt);
+  if (!G.some((g) => t[g].length)) return '<p class="muted small center">Aún no hay datos.</p>';
+  const q = (a, f) => { const i = (a.length - 1) * f, lo = Math.floor(i); return a[lo] + (a[Math.min(a.length - 1, lo + 1)] - a[lo]) * (i - lo); };
+  const st = G.map((g) => { const a = t[g].slice().sort((x, y) => x - y); return a.length ? { g, n: a.length, m: q(a, 0.5), a: q(a, 0.25), b: q(a, 0.75) } : { g, n: 0 }; });
+  const W = 320, H = 160, L = 30, R = 8, T = 14, B = 34, max = Math.max(5, ...st.map((x) => x.b || 0)) * 1.1;
+  const Y = (v) => T + (H - T - B) * (1 - v / max), bw = (W - L - R) / 4;
+  const grid = [0, 0.5, 1].map((f) => `<line x1="${L}" x2="${W - R}" y1="${Y(max * f)}" y2="${Y(max * f)}" class="gl"/><text x="${L - 4}" y="${Y(max * f) + 3}" text-anchor="end" class="gt">${Math.round(max * f)} s</text>`).join('');
+  const bars = st.map((x, i) => {
+    const cx = L + bw * (i + 0.5), lab = `<text x="${cx}" y="${H - 18}" text-anchor="middle" class="gt">${GNAME[x.g]}</text><text x="${cx}" y="${H - 7}" text-anchor="middle" class="gt">n=${x.n}</text>`;
+    if (!x.n) return lab;
+    const f = (v) => v.toFixed(1).replace('.', ',');
+    return `<rect x="${cx - 18}" y="${Y(x.m)}" width="36" height="${Y(0) - Y(x.m)}" fill="${GCOL[x.g]}" opacity=".85"><title>${GNAME[x.g]}: mediana ${f(x.m)} s, típico ${f(x.a)}–${f(x.b)} s</title></rect>` +
+      `<line x1="${cx}" x2="${cx}" y1="${Y(x.a)}" y2="${Y(x.b)}" stroke="currentColor" stroke-width="1.5"/><line x1="${cx - 5}" x2="${cx + 5}" y1="${Y(x.a)}" y2="${Y(x.a)}" stroke="currentColor"/><line x1="${cx - 5}" x2="${cx + 5}" y1="${Y(x.b)}" y2="${Y(x.b)}" stroke="currentColor"/>` +
+      `<text x="${cx + 20}" y="${Y(x.m) + 3}" class="gt">${f(x.m)}</text>${lab}`;
+  }).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" class="hist">${grid}${bars}</svg><p class="muted small center" style="margin:2px 0 0">Mediana (barra) y rango típico (25–75 %), desde que acaba la pregunta</p>`;
 }
 function showSlide(i) {
   fSlide = i; $('ftitle').textContent = FTITLES[i];
@@ -974,7 +1018,7 @@ function bind() {
   $('start').onclick = startClick;
   $('fslides').addEventListener('scroll', () => { const el = $('fslides'), i = Math.round(el.scrollLeft / Math.max(1, el.clientWidth)); if (i !== fSlide) showSlide(i); });
   $('fhist').addEventListener('click', (e) => { if (e.target.id === 'hsm') { state.settings.smooth = state.settings.smooth === false; save(); $('fhist').innerHTML = histogram(); } });
-  $('fprev').onclick = () => slideTo(Math.max(0, fSlide - 1)); $('fnext').onclick = () => slideTo(Math.min(2, fSlide + 1));
+  $('fprev').onclick = () => slideTo(Math.max(0, fSlide - 1)); $('fnext').onclick = () => slideTo(Math.min(NSLIDES - 1, fSlide + 1));
   $('start-offline').onclick = startSession;
   $('more-new').onclick = moreNew;
   $('reveal').onclick = reveal;
