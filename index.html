@@ -500,26 +500,21 @@ function answersPlot() {
   const legend = '<div class="legend">' + G.map((g) => `<span><i style="background:${GCOL[g]}"></i>${GNAME[g]}</span>`).join('') + '</div>';
   return `<svg viewBox="0 0 ${W} ${2 * (rowH + 14) + 8}" class="hist">${body}</svg>${legend}`;
 }
-// time from the end of the question clip until the button was pressed, per kind of answer: median bar + quartile range
-// (from the last 20 presses kept per card)
+// time from the end of the question clip until the button was pressed: one line per button (its colour), 1 s bins up to 30 s,
+// each line = % of the presses of that button (so the shapes are comparable); light smoothing (from the last 20 presses kept per card)
 function timesPlot() {
-  const G = ['bad', 'almost', 'good', 'easy'], t = { bad: [], almost: [], good: [], easy: [] };
-  for (const c of Object.values(state.cards)) for (const [g, rt] of c.h || []) if (t[g]) t[g].push(rt);
-  if (!G.some((g) => t[g].length)) return '<p class="muted small center">Aún no hay datos.</p>';
-  const q = (a, f) => { const i = (a.length - 1) * f, lo = Math.floor(i); return a[lo] + (a[Math.min(a.length - 1, lo + 1)] - a[lo]) * (i - lo); };
-  const st = G.map((g) => { const a = t[g].slice().sort((x, y) => x - y); return a.length ? { g, n: a.length, m: q(a, 0.5), a: q(a, 0.25), b: q(a, 0.75) } : { g, n: 0 }; });
-  const W = 320, H = 160, L = 30, R = 8, T = 14, B = 34, max = Math.max(5, ...st.map((x) => x.b || 0)) * 1.1;
-  const Y = (v) => T + (H - T - B) * (1 - v / max), bw = (W - L - R) / 4;
-  const grid = [0, 0.5, 1].map((f) => `<line x1="${L}" x2="${W - R}" y1="${Y(max * f)}" y2="${Y(max * f)}" class="gl"/><text x="${L - 4}" y="${Y(max * f) + 3}" text-anchor="end" class="gt">${Math.round(max * f)} s</text>`).join('');
-  const bars = st.map((x, i) => {
-    const cx = L + bw * (i + 0.5), lab = `<text x="${cx}" y="${H - 18}" text-anchor="middle" class="gt">${GNAME[x.g]}</text><text x="${cx}" y="${H - 7}" text-anchor="middle" class="gt">n=${x.n}</text>`;
-    if (!x.n) return lab;
-    const f = (v) => v.toFixed(1).replace('.', ',');
-    return `<rect x="${cx - 18}" y="${Y(x.m)}" width="36" height="${Y(0) - Y(x.m)}" fill="${GCOL[x.g]}" opacity=".85"><title>${GNAME[x.g]}: mediana ${f(x.m)} s, típico ${f(x.a)}–${f(x.b)} s</title></rect>` +
-      `<line x1="${cx}" x2="${cx}" y1="${Y(x.a)}" y2="${Y(x.b)}" stroke="currentColor" stroke-width="1.5"/><line x1="${cx - 5}" x2="${cx + 5}" y1="${Y(x.a)}" y2="${Y(x.a)}" stroke="currentColor"/><line x1="${cx - 5}" x2="${cx + 5}" y1="${Y(x.b)}" y2="${Y(x.b)}" stroke="currentColor"/>` +
-      `<text x="${cx + 20}" y="${Y(x.m) + 3}" class="gt">${f(x.m)}</text>${lab}`;
-  }).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" class="hist">${grid}${bars}</svg><p class="muted small center" style="margin:2px 0 0">Mediana (barra) y rango típico (25–75 %), desde que acaba la pregunta</p>`;
+  const G = ['bad', 'almost', 'good', 'easy'], NB = 30, cnt = { bad: Array(NB).fill(0), almost: Array(NB).fill(0), good: Array(NB).fill(0), easy: Array(NB).fill(0) }, n = { bad: 0, almost: 0, good: 0, easy: 0 };
+  for (const c of Object.values(state.cards)) for (const [g, rt] of c.h || []) if (cnt[g]) { cnt[g][Math.min(NB - 1, Math.floor(rt))]++; n[g]++; }
+  if (!G.some((g) => n[g])) return '<p class="muted small center">Aún no hay datos.</p>';
+  const K = [1, 2, 1];
+  const pct = G.map((g) => { const p = cnt[g].map((v) => (n[g] ? 100 * v / n[g] : 0)); return p.map((_, i) => { let a = 0, w = 0; K.forEach((k, j) => { const m = i + j - 1; if (m >= 0 && m < NB) { a += k * p[m]; w += k; } }); return a / w; }); });
+  const W = 320, H = 160, L = 30, R = 8, T = 10, B = 24, max = Math.max(5, ...pct.flat());
+  const X = (i) => L + ((W - L - R) * (i + 0.5)) / NB, Y = (v) => T + (H - T - B) * (1 - v / max), xs = (t) => L + ((W - L - R) * t) / NB;
+  const grid = [0, 0.5, 1].map((f) => `<line x1="${L}" x2="${W - R}" y1="${Y(max * f)}" y2="${Y(max * f)}" class="gl"/><text x="${L - 4}" y="${Y(max * f) + 3}" text-anchor="end" class="gt">${Math.round(max * f)} %</text>`).join('');
+  const xl = [[0, '0'], [5, '5 s'], [10, '10 s'], [15, '15 s'], [20, '20 s'], [30, '30+']].map(([t, l]) => `<line x1="${xs(t)}" x2="${xs(t)}" y1="${T}" y2="${H - B}" class="gl"/><text x="${xs(t)}" y="${H - 8}" text-anchor="middle" class="gt">${l}</text>`).join('');
+  const lines = G.map((g, k) => n[g] ? `<polyline fill="none" stroke="${GCOL[g]}" stroke-width="2" stroke-linejoin="round" points="${pct[k].map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ')}"/>` : '').join('');
+  const legend = '<div class="legend">' + G.map((g) => `<span><i style="background:${GCOL[g]}"></i>${GNAME[g]} (${n[g]})</span>`).join('') + '</div>';
+  return `<svg viewBox="0 0 ${W} ${H}" class="hist">${grid}${xl}${lines}</svg>${legend}<p class="muted small center" style="margin:0">% de las pulsaciones de cada botón según los segundos desde que acaba la pregunta</p>`;
 }
 function showSlide(i) {
   fSlide = i; $('ftitle').textContent = FTITLES[i];
