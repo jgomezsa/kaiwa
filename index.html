@@ -255,7 +255,7 @@ svg.hist .bt { fill: #fff; font-size: 11px; font-weight: 600; } #fans .legend, #
 
     <h2>Cómo funciona el repaso</h2>
     <p class="muted small">En la pantalla de inicio, cada columna de la tabla es el tiempo hasta la próxima repetición: d = días, s = semanas, m = meses (1d = 1 día, 3d = 2–3 días, 1s = 4–7 días, 2s = 8–15 días, 1m = 16–31 días, 2m = 32–63 días, 2m+ = 64 días o más).</p>
-    <p class="muted small">Cada acierto multiplica el intervalo por 1,5–2,5 (más si respondes rápido); un fallo lo divide entre 4; «Fácil» lo multiplica por 5. Una frase pasa a practicarse también en ES → JA cuando su intervalo en JA → ES llega a 60 días.</p>
+    <p class="muted small">Cada acierto multiplica el intervalo por 1,5–2,5: 2,5 si respondes en la mitad de tu tiempo habitual (la mediana de tus «Bien») o menos, 2,0 en tu tiempo habitual y 1,5 si tardas el doble o más; un fallo lo divide entre 4; «Fácil» lo multiplica por 5. Cada intervalo nuevo varía al azar ±12 % para que las tarjetas no coincidan siempre el mismo día. Una frase pasa a practicarse también en ES → JA cuando su intervalo en JA → ES llega a 60 días.</p>
 
     <h2>Cuenta de Google</h2>
     <p class="muted small" id="google-help"></p>
@@ -287,7 +287,8 @@ svg.hist .bt { fill: #fff; font-size: 11px; font-weight: 600; } #fans .legend, #
    A sentence's ES→JA card is created when its JA→ES interval reaches UNLOCK_DAYS. */
 
 const GOOD_MIN = 1.5, GOOD_MAX = 2.5;      // growth factor for a right answer: slowest ... fastest
-const FAST_EXTRA = 3, SLOW_EXTRA = 20;     // seconds waited beyond the think time: <= FAST -> GOOD_MAX, >= SLOW -> GOOD_MIN
+const FUZZ = 0.12;                          // every new interval is multiplied by a random 1 +- FUZZ (spreads cards over different days)
+const SPEED_DEFAULT = 6, SPEED_MIN_SAMPLES = 15;   // typical answer time (s) until enough own 'Bien' presses are recorded
 const BAD_DIV = 4, MIN_IV = 1;             // wrong answer: interval / 4 (not below 1 day)
 const EASY_MULT = 5;                       // 'Fácil': interval x 5
 const UNLOCK_DAYS = 60, LEARNED_DAYS = 64, KEY = 'frases-ja-es-v1';
@@ -375,15 +376,26 @@ const extraStep = () => state.settings.newPerDay || 10;
 
 // ---------- scheduling ----------
 // extra = seconds the learner waited after the question (and the think time) before asking for the answer
-function goodFactor(extra) {
-  const k = Math.min(1, Math.max(0, (extra - FAST_EXTRA) / (SLOW_EXTRA - FAST_EXTRA)));
+// Speed is relative to the learner's own habits: rt = seconds from the end of the question clip to the first click (reveal or
+// grade); med = median rt of the 'Bien' presses recorded so far. Half the median or less -> GOOD_MAX, the median -> halfway
+// (2.0), twice the median or more -> GOOD_MIN (log scale).
+function typicalRt() {
+  const a = [];
+  for (const c of Object.values(state.cards)) for (const [g, rt] of c.h || []) if (g === 'good') a.push(rt);
+  if (a.length < SPEED_MIN_SAMPLES) return SPEED_DEFAULT;
+  a.sort((x, y) => x - y);
+  return Math.max(1, a[a.length >> 1]);
+}
+function goodFactor(rt, med) {
+  const k = Math.min(1, Math.max(0, 0.5 + Math.log2(Math.max(0.1, rt) / (med || SPEED_DEFAULT)) / 2));
   return GOOD_MAX - k * (GOOD_MAX - GOOD_MIN);
 }
-function nextInterval(iv, g, extra) {
-  if (g === 'easy') return iv * EASY_MULT;
-  if (g === 'good') return iv * goodFactor(extra);
-  if (g === 'bad') return Math.max(MIN_IV, iv / BAD_DIV);
-  return iv;                                           // almost
+// rt: see goodFactor; fz: the random spread of this card press (1 +- FUZZ, drawn once per card shown so the preview matches)
+function nextInterval(iv, g, rt, fz = 1, med) {
+  if (g === 'easy') return iv * EASY_MULT * fz;
+  if (g === 'good') return iv * goodFactor(rt, med ?? typicalRt()) * fz;
+  if (g === 'bad') return Math.max(MIN_IV, (iv / BAD_DIV) * fz);
+  return iv;                                           // almost: unchanged
 }
 const days = (iv) => Math.max(1, Math.round(iv));
 const fmtDays = (iv) => (iv < 10 && Math.abs(iv - Math.round(iv)) > 0.05 ? iv.toFixed(1).replace('.', ',') : String(Math.round(iv))) + ' d';
@@ -391,15 +403,16 @@ const fmtDays = (iv) => (iv < 10 && Math.abs(iv - Math.round(iv)) > 0.05 ? iv.to
 // rt = seconds from the end of the question clip until the button was pressed. Per card: c.n = presses per button,
 // c.h = the last HIST_MAX presses [button, rt] (oldest first)
 const HIST_MAX = 20;
-function grade(id, g, extra, rt) {
+function grade(id, g, extra, rt, fz) {
   const t = today();
   let c = state.cards[id];
   if (!c) { c = state.cards[id] = { iv: MIN_IV, due: t, seen: 0, lapses: 0 }; state.daily.newDone++; }
+  const niv = nextInterval(c.iv, g, extra, fz);      // before this press enters the history, like the preview shown on the buttons
   c.seen++; c.last = t;
   c.n = c.n || { bad: 0, almost: 0, good: 0, easy: 0 }; c.n[g] = (c.n[g] || 0) + 1;
   c.h = (c.h || []).concat([[g, Math.round(rt * 10) / 10]]).slice(-HIST_MAX);
   if (g === 'bad') c.lapses++;
-  c.iv = nextInterval(c.iv, g, extra);
+  c.iv = niv;
   c.due = t + days(c.iv);
   const [sid, dir] = id.split(':');
   if (dir === 'je' && c.iv >= UNLOCK_DAYS && !state.cards[cardId(sid, 'ej')])
@@ -649,7 +662,7 @@ function showCard() {
   $('think').classList.remove('hidden'); $('reveal').disabled = false; $('thinkfill').style.width = '0';   // the answer can be asked for at any moment
   $('more').open = false; $('more').classList.add('hidden'); renderMore(s);   // shown after the answer (it would give it away)
   const v = $('video');
-  item.tEnd = null; item.extra = undefined;
+  item.tEnd = null; item.extra = undefined; item.fuzz = 1 + (Math.random() * 2 - 1) * FUZZ;
   v.onended = () => { v.onended = null; item.tEnd = Date.now(); startThink(); };
   play(front.clip);
   prefetch(back.clip);                                // the answer clip, and the next card's clips
@@ -671,10 +684,10 @@ function showGrade() {
   for (const b of document.querySelectorAll('#grade button')) b.querySelector('.nxt').textContent = '';   // previews only after the answer
   $('grade').classList.remove('hidden');
 }
-// seconds waited after the question clip and the think time until the first click (reveal or grade); 0 if clicked earlier
+// seconds from the end of the question clip until the first click (reveal or grade); 0 if clicked earlier
 function stampExtra(item) {
   if (item.extra === undefined)
-    item.extra = item.tEnd ? Math.max(0, (Date.now() - item.tEnd) / 1000 - state.settings.think) : 0;
+    item.extra = item.tEnd ? Math.max(0, (Date.now() - item.tEnd) / 1000) : 0;      // seconds since the question ended
 }
 function reveal() {
   if (!session || $('think').classList.contains('hidden')) return;      // already revealed
@@ -685,7 +698,7 @@ function reveal() {
   stampExtra(item);
   const iv0 = (state.cards[item.id] || { iv: MIN_IV }).iv;       // what each button would schedule
   for (const b of document.querySelectorAll('#grade button'))
-    b.querySelector('.nxt').textContent = item.practice ? '' : 'en ' + fmtDays(days(nextInterval(iv0, b.dataset.g, item.extra)));
+    b.querySelector('.nxt').textContent = item.practice ? '' : 'en ' + fmtDays(days(nextInterval(iv0, b.dataset.g, item.extra, item.fuzz)));
   $('grade').classList.remove('hidden'); $('more').classList.remove('hidden');
   $('practice-note').classList.toggle('hidden', !item.practice);
   $('video').onended = null; play(item.back.clip);
@@ -694,7 +707,7 @@ function answer(g) {
   if ($('grade').classList.contains('hidden')) return;
   const item = current();
   stampExtra(item);
-  if (!item.practice) grade(item.id, g, item.extra, item.tEnd ? (Date.now() - item.tEnd) / 1000 : 0);
+  if (!item.practice) grade(item.id, g, item.extra, item.tEnd ? (Date.now() - item.tEnd) / 1000 : 0, item.fuzz);
   const rec = session.rec;
   if (item.practice) rec.p++; else { rec.n++; rec.g[['bad', 'almost', 'good', 'easy'].indexOf(g)]++; }
   rec.e = Date.now(); save();
