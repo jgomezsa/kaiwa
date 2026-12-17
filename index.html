@@ -291,7 +291,7 @@ const FUZZ = 0.12;                          // every new interval is multiplied 
 const SPEED_DEFAULT = 6, SPEED_MIN_SAMPLES = 15;   // typical answer time (s) until enough own 'Bien' presses are recorded
 const BAD_DIV = 4, MIN_IV = 1;             // wrong answer: interval / 4 (not below 1 day)
 const EASY_MULT = 5;                       // 'Fácil': interval x 5
-const UNLOCK_DAYS = 180, LEARNED_DAYS = 64, KEY = 'frases-ja-es-v1';
+const UNLOCK_DAYS = 180, LEARNED_DAYS = UNLOCK_DAYS, KEY = 'frases-ja-es-v1';
 const CATS = [['1d', 1, '#d1453b'], ['3d', 3, '#e8833a'], ['1s', 7, '#e3b21e'], ['1m', 30, '#8bc34a'], ['3m', 90, '#2e9d57'], ['+3m', Infinity, '#5b6fd6']];   // [label, max interval in days, colour]
 const GOOGLE_KEY = 'frases-google-v1', DRIVE_FILE = 'progreso.json', DRIVE_BACKUP = 'progreso-copia.json';
 const LOG_URL = window.DEFAULT_LOG_URL || '';          // Apps Script web app that appends a row per sign-in to a Google Sheet (optional)
